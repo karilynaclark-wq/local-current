@@ -4,15 +4,11 @@
 // Every alert is also saved to notifications (the in-app bell list).
 // can_notify() checks the sender is allowed to reach each recipient: admins →
 // anyone, anyone → admins, creator ↔ the business whose event they claimed.
-//
-// Legacy: older app versions send { tokens }. Still accepted until
-// security_phase2_after_update.sql hides tokens; remove LEGACY after that.
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
-const LEGACY = true;
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -31,7 +27,7 @@ serve(async (req) => {
     const sender = auth?.user?.id;
     if (!sender) return json({ error: 'Sign in required' }, 401);
 
-    const { to, tokens, title, body, data } = await req.json();
+    const { to, title, body, data } = await req.json();
     if (typeof title !== 'string' || typeof body !== 'string') return json({ error: 'title and body required' }, 400);
 
     let targets: string[] = [];
@@ -58,8 +54,6 @@ serve(async (req) => {
         const { data: p } = await db.from('profiles').select('push_token').eq('id', id).single();
         if (isExpo(p?.push_token)) targets.push(p!.push_token);
       }
-    } else if (LEGACY && Array.isArray(tokens)) {
-      targets = tokens.filter(isExpo).slice(0, 10);
     }
     if (!targets.length) return json({ sent: 0 });
 
