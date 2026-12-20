@@ -204,6 +204,7 @@ export default function CreatorPublicProfileScreen() {
           </View>
 
           <CreatorInsights
+            creatorId={creatorId}
             counts={followerCounts}
             summary={(creator as any)?.ai_summary}
           />

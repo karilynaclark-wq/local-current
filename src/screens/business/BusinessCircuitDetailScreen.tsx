@@ -373,13 +373,20 @@ export default function BusinessCircuitDetailScreen() {
                 </View>
               </TouchableOpacity>
               {showDetails && <View style={{ marginTop: 12 }}>
-              {circuit.event_at && (
+              {(circuit.event_dates?.length ? circuit.event_dates : circuit.event_at ? [circuit.event_at] : []).length > 0 && (
                 <View style={styles.detailRow}>
-                  <Text style={styles.detailLabel}>Event date</Text>
+                  <Text style={styles.detailLabel}>{(circuit.event_dates?.length ?? 0) > 1 ? 'Event dates' : 'Event date'}</Text>
                   <Text style={styles.detailValue}>
-                    {new Date(circuit.event_at).toLocaleDateString('en-US', { timeZone: 'America/Chicago', weekday: 'short', month: 'short', day: 'numeric' })}
-                    {' · '}{new Date(circuit.event_at).toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' })}
+                    {(circuit.event_dates?.length ? circuit.event_dates : [circuit.event_at!]).map(d =>
+                      new Date(d).toLocaleDateString('en-US', { timeZone: 'America/Chicago', weekday: 'short', month: 'short', day: 'numeric' })
+                      + ' · ' + new Date(d).toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' })).join('\n')}
                   </Text>
+                </View>
+              )}
+              {!!circuit.creator_costs && (
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>Creators pay for</Text>
+                  <Text style={styles.detailValue}>{circuit.creator_costs}</Text>
                 </View>
               )}
               {circuit.guest_count != null && (

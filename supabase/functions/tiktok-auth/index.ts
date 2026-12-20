@@ -14,6 +14,7 @@
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { fetchTikTokVideos } from '../_shared/ttVideos.ts';
 import { syncCreatorFromVerified, clearCreatorVerified } from '../_shared/creatorSync.ts';
 import { refreshCreatorSummary } from '../_shared/refreshSummary.ts';
 import { importTaggedPosts, normalizeTikTok } from '../_shared/postImport.ts';
@@ -79,13 +80,7 @@ async function fetchTikTokData(accessToken: string) {
 
   let posts: unknown[] = [];
   try {
-    const vidRes = await fetch(`${TT_VIDEOS}?fields=${VIDEO_FIELDS}`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ max_count: 20 }),
-    });
-    const vidJson = await vidRes.json();
-    posts = vidJson?.data?.videos ?? [];
+    posts = await fetchTikTokVideos(accessToken, VIDEO_FIELDS, 30);
   } catch (_) { /* posts are best-effort */ }
 
   return {

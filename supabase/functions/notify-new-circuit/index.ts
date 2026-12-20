@@ -73,10 +73,18 @@ async function notifyBand(db: SupabaseClient, circuit: any, from: number, below:
   const { data: claimed } = await db.from('redemptions').select('creator_id').eq('circuit_id', circuit.id);
   const claimedIds = new Set((claimed ?? []).map((r: any) => r.creator_id));
 
+  // Median-views minimum or "both" platforms: only creators the database says qualify.
+  let allowed: Set<string> | null = null;
+  if (circuit.min_median_views || circuit.required_platform === 'both') {
+    const { data: ids } = await db.rpc('eligible_creator_ids', { p_circuit_id: circuit.id });
+    allowed = new Set(((ids ?? []) as any[]).map((r) => (typeof r === 'string' ? r : r.eligible_creator_ids ?? r.id)));
+  }
+
   const niches: string[] = Array.isArray(circuit.eligibility_niches) ? circuit.eligibility_niches : [];
   const matching = (creators as any[])
     .filter((c) => {
       if (claimedIds.has(c.id)) return false;
+      if (allowed && !allowed.has(c.id)) return false;
       const n = bestCount(c, verified, circuit.required_platform ?? 'either');
       if (n == null || n < from || (below != null && n >= below)) return false;
       if (niches.length > 0) {
@@ -91,7 +99,7 @@ async function notifyBand(db: SupabaseClient, circuit: any, from: number, below:
     const manualN = (circuit as any).approval_mode === 'manual';
     const rows = matching.filter((c) => c.profile_id).map((c) => ({
       profile_id: c.profile_id, title: 'Free tickets 🎟️', kind: 'new_event',
-      body: manualN ? `${biz} is inviting creators to "${circuit.title}". Request an invite.` : `${biz}: "${circuit.title}". Claim tickets before they're gone.`,
+      body: manualN ? `${biz} is picking creators for "${circuit.title}". Say you're interested.` : `${biz}: "${circuit.title}". Claim tickets before they're gone.`,
       url: `localcurrent://event/${circuit.id}`,
     }));
     for (let i = 0; i < rows.length; i += 500) {
@@ -121,8 +129,8 @@ async function notifyBand(db: SupabaseClient, circuit: any, from: number, below:
           p(`${b(biz)} wants to give ${tix} to ${b(circuit.title)}.${withWho}`) +
           card(esc(biz), esc(circuit.title), esc(circuit.description ?? ''), manual ? 'Invite only' : `${spots} spots`) +
           (manual
-            ? p(`${esc(biz)} is choosing who to invite${by ? ` by ${esc(by)}` : ''}. Request an invite to put your name in.`) +
-              btn('Request an invite', appLink(`event/${circuit.id}`))
+            ? p(`${esc(biz)} is picking who gets tickets${by ? ` by ${esc(by)}` : ''}. Say you're interested to put your name in.`) +
+              btn("I'm interested", appLink(`event/${circuit.id}`))
             : p(`Only ${spots} creators get in, and it's first come, first served. If you want it, grab it.`) +
               btn('Claim tickets', appLink(`event/${circuit.id}`))),
         footer: await prefsFooter("You're getting this because events are open to your tier.", c.profile_id),
@@ -145,7 +153,7 @@ async function notifyBand(db: SupabaseClient, circuit: any, from: number, below:
     to,
     title: 'Free tickets 🎟️',
     body: manual
-      ? `${businessName} is inviting creators to ${what}. Request an invite${by ? ` by ${by}` : ''}.`
+      ? `${businessName} is picking creators for ${what}. Say you're interested${by ? ` by ${by}` : ''}.`
       : opened
         ? `${businessName}: ${what} just opened to you. Claim ${tix} before they're gone.`
         : `${businessName}: ${what}. Claim ${tix} before they're gone.`,
@@ -164,7 +172,7 @@ async function notifyBand(db: SupabaseClient, circuit: any, from: number, below:
 }
 
 const CIRCUIT_FIELDS =
-  'id, title, description, max_redemptions, event_at, created_at, is_active, min_followers, approval_mode, request_deadline, guest_count, event_link, notified_threshold, required_platform, eligibility_niches, business:businesses(business_name, profile_id)';
+  'id, title, description, max_redemptions, event_at, created_at, is_active, min_followers, min_median_views, approval_mode, request_deadline, guest_count, event_link, notified_threshold, required_platform, eligibility_niches, business:businesses(business_name, profile_id)';
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -192,6 +200,8 @@ serve(async (req) => {
       for (const c of circuits ?? []) {
         // Events usually have no date now; skip only ones whose date has passed.
         if (c.event_at && new Date(c.event_at).getTime() < Date.now()) continue;
+        // "I'll pick them" events are announced once, to everyone who qualifies.
+        if ((c as any).approval_mode === 'manual') continue;
         const threshold = currentThreshold(c.min_followers, c.created_at);
         if (c.notified_threshold != null && threshold >= c.notified_threshold) continue;
         // null = the publish-time announcement never went out; send it now.
@@ -218,8 +228,8 @@ serve(async (req) => {
     if (circuit.notified_threshold != null) return json({ sent: 0 }); // already announced
 
     const min = circuit.min_followers ?? 0;
-    // "You pick" events have no follower minimum: tell every creator at once.
-    const threshold = (circuit as any).approval_mode === 'manual' ? 0 : currentThreshold(min, circuit.created_at);
+    // "I'll pick them" events: tell every creator who meets the minimum at once (no tiers).
+    const threshold = (circuit as any).approval_mode === 'manual' ? min : currentThreshold(min, circuit.created_at);
     const sent = await notifyBand(db, circuit, threshold, null, false);
     await db.from('circuits').update({ notified_threshold: threshold }).eq('id', circuitId);
     return json({ sent });

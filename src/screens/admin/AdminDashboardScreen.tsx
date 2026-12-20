@@ -9,6 +9,7 @@ import { signOut } from '../../lib/auth';
 import { C, F, R, S } from '../../theme';
 import { Icon } from '../../components/Icon';
 import { notifyUser } from '../../lib/notifications';
+import { decideRefund } from '../../lib/billing';
 
 interface PendingCreator {
   id: string;
@@ -77,7 +78,7 @@ interface AdminPost {
   };
 }
 
-type Tab = 'applications' | 'changes' | 'health' | 'reports' | 'posts';
+type Tab = 'applications' | 'changes' | 'health' | 'reports' | 'posts' | 'refunds';
 
 export default function AdminDashboardScreen() {
   const [activeTab, setActiveTab] = useState<Tab>('applications');
@@ -90,6 +91,7 @@ export default function AdminDashboardScreen() {
   const [statsDraft, setStatsDraft] = useState({ views: '', likes: '', comments: '' });
   const [savingStats, setSavingStats] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [refunds, setRefunds] = useState<any[]>([]);
 
   useEffect(() => { fetchAll(); }, []);
 
@@ -179,7 +181,7 @@ export default function AdminDashboardScreen() {
 
     const { data: postRows } = await supabase
       .from('posts')
-      .select('id, video_url, platform, submitted_at, views, likes, comments, redemption_id, creator_id')
+      .select('id, video_url, platform, submitted_at, views, likes, comments, redemption_id, creator_id, share_permission')
       .order('submitted_at', { ascending: false });
 
     if ((postRows ?? []).length > 0) {
@@ -208,7 +210,58 @@ export default function AdminDashboardScreen() {
       setAdminPosts([]);
     }
 
+    const { data: refundRows } = await supabase
+      .from('billing_charges')
+      .select('id, amount_cents, status, refund_reason, refund_requested_at, businesses(business_name), redemptions(circuits(title), creators(instagram_handle, tiktok_handle))')
+      .not('refund_requested_at', 'is', null)
+      .is('refund_decision', null)
+      .order('refund_requested_at', { ascending: true });
+    setRefunds(refundRows ?? []);
+
     setRefreshing(false);
+  }
+
+  async function decide(id: string, approve: boolean) {
+    Alert.alert(approve ? 'Approve refund?' : 'Deny refund?', approve ? 'This refunds the charge in Stripe (or drops it from the next bill).' : undefined, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: approve ? 'Approve' : 'Deny',
+        style: approve ? 'default' : 'destructive',
+        onPress: async () => {
+          try {
+            await decideRefund(id, approve);
+            setRefunds(rs => rs.filter(r => r.id !== id));
+          } catch (e: any) {
+            Alert.alert('Error', e.message);
+          }
+        },
+      },
+    ]);
+  }
+
+  function isShortLink(url?: string | null) {
+    return /^https?:\/\/(vm|vt)\.tiktok\.com\//i.test(url ?? '') || /tiktok\.com\/t\//i.test(url ?? '');
+  }
+
+  function fixLink(postId: string, current: string) {
+    Alert.prompt(
+      'Full video link',
+      'Open the short link, copy the full tiktok.com/@user/video/… address from the browser, and paste it here.',
+      async (url) => {
+        const clean = (url ?? '').trim();
+        if (!/^https?:\/\/(www\.)?tiktok\.com\/@[^/]+\/video\/\d+/i.test(clean)) {
+          Alert.alert('Not a full link', 'It should look like https://www.tiktok.com/@name/video/1234…');
+          return;
+        }
+        const { error } = await supabase.from('posts').update({ video_url: clean }).eq('id', postId);
+        if (error) { Alert.alert('Error', error.message); return; }
+        setAdminPosts(ps => ps.map(p => p.id === postId ? { ...p, video_url: clean } : p));
+        Alert.alert('Saved', "Stats will fill in on the next daily sync.");
+      },
+      'plain-text',
+      current,
+      'url',
+    );
   }
 
   async function handleSaveStats() {
@@ -423,6 +476,7 @@ export default function AdminDashboardScreen() {
     { key: 'health', label: 'Creator health', count: health.filter(h => h.no_show_count + h.late_post_count + h.missed_post_count + h.overdue_posts > 0).length || undefined },
     { key: 'reports', label: 'Reports', count: reports.length || undefined },
     { key: 'posts', label: 'Posts', count: adminPosts.length || undefined },
+    { key: 'refunds', label: 'Refunds', count: refunds.length || undefined },
   ];
 
   return (
@@ -472,6 +526,30 @@ export default function AdminDashboardScreen() {
             ? <Text style={styles.empty}>No problem reports</Text>
             : reports.map(r => renderReport(r))
         )}
+        {activeTab === 'refunds' && (
+          refunds.length === 0
+            ? <Text style={styles.empty}>No refund requests</Text>
+            : refunds.map(r => {
+                const handle = r.redemptions?.creators?.instagram_handle || r.redemptions?.creators?.tiktok_handle;
+                return (
+                  <View key={r.id} style={styles.card}>
+                    <Text style={styles.name}>{r.businesses?.business_name ?? 'Business'} · ${(r.amount_cents / 100).toFixed(0)}</Text>
+                    <Text style={styles.detail}>
+                      {r.redemptions?.circuits?.title ?? 'Event'}{handle ? ` · @${handle}` : ''} · {r.status === 'pending' ? 'not billed yet' : r.status}
+                    </Text>
+                    <Text style={[styles.detail, { marginTop: 8, color: C.ink }]}>"{r.refund_reason}"</Text>
+                    <View style={styles.actions}>
+                      <TouchableOpacity style={styles.rejectBtn} onPress={() => decide(r.id, false)} activeOpacity={0.8}>
+                        <Text style={styles.rejectBtnText}>Deny</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity style={styles.approveBtn} onPress={() => decide(r.id, true)} activeOpacity={0.8}>
+                        <Text style={styles.approveBtnText}>Approve refund</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                );
+              })
+        )}
         {activeTab === 'posts' && (
           adminPosts.length === 0
             ? <Text style={styles.empty}>No posts yet</Text>
@@ -483,6 +561,7 @@ export default function AdminDashboardScreen() {
                 const circuitTitle = r?.circuit?.title ?? '';
                 const postedDate = post.submitted_at ? new Date(post.submitted_at).toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', year: 'numeric' }) : '';
                 const hasStats = post.views != null || post.likes != null || post.comments != null;
+                const shortLink = isShortLink(post.video_url);
                 return (
                   <View key={post.id} style={[styles.card, !hasStats && styles.cardFlagged]}>
                     <View style={styles.postCardHeader}>
@@ -491,6 +570,12 @@ export default function AdminDashboardScreen() {
                         {!!handle && <Text style={styles.email}>@{handle}</Text>}
                         <Text style={styles.detail}>{bizName} · {circuitTitle}</Text>
                         <Text style={[styles.detail, { marginTop: 2 }]}>{post.platform}{postedDate ? ` · ${postedDate}` : ''}</Text>
+                        {shortLink && (
+                          <TouchableOpacity onPress={() => fixLink(post.id, post.video_url)} activeOpacity={0.7}>
+                            <Text style={[styles.detail, { marginTop: 2, color: '#B45309' }]}>⚠ Short link: stats won't sync. Tap to add the full link</Text>
+                          </TouchableOpacity>
+                        )}
+                        <Text style={[styles.detail, { marginTop: 2, color: (post as any).share_permission ? C.ok : C.muted2 }]}>{(post as any).share_permission ? '✓ OK to share on our socials' : 'Not OK to share'}</Text>
                       </View>
                       {!hasStats && (
                         <View style={styles.needsStatsBadge}>

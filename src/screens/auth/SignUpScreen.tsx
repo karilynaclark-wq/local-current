@@ -6,6 +6,7 @@ import {
 import { useNavigation, useRoute } from '@react-navigation/native';
 import * as Haptics from 'expo-haptics';
 import { signUp } from '../../lib/auth';
+import * as WebBrowser from 'expo-web-browser';
 import { supabase } from '../../lib/supabase';
 import { trackEvent } from '../../lib/analytics';
 import { UserRole } from '../../types';
@@ -98,9 +99,9 @@ export default function SignUpScreen() {
               </View>
               <Text style={styles.checkLabel}>
                 I have read and agree to the Local Current{' '}
-                <Text style={styles.link} onPress={() => Linking.openURL('https://localcurrentapp.com/terms')}>Terms of Use</Text>
+                <Text style={styles.link} onPress={() => WebBrowser.openBrowserAsync('https://localcurrentapp.com/terms').catch(() => {})}>Terms of Use</Text>
                 {' '}and{' '}
-                <Text style={styles.link} onPress={() => Linking.openURL('https://localcurrentapp.com/privacy')}>Privacy Policy</Text>
+                <Text style={styles.link} onPress={() => WebBrowser.openBrowserAsync('https://localcurrentapp.com/privacy').catch(() => {})}>Privacy Policy</Text>
               </Text>
             </TouchableOpacity>
 

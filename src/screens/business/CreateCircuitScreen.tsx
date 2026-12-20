@@ -5,11 +5,13 @@ import {
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { supabase } from '../../lib/supabase';
+import { addCard, getBilling, PRICE_PER_VIDEO } from '../../lib/billing';
 import { trackEvent } from '../../lib/analytics';
 import { C, F, R, S } from '../../theme';
 import { Icon } from '../../components/Icon';
 import { chicagoOnDay } from '../../lib/time';
 import DatePicker from '../../components/DatePicker';
+import DateTimePicker from '@react-native-community/datetimepicker';
 import { MIN_FOLLOWER_OPTIONS, minFollowersLabel } from '../../lib/eligibility';
 
 const FOLLOWER_RANGES = ['Under 1K', '1K–5K', '5K–10K', '10K–50K', '50K–100K', '100K+'];
@@ -66,87 +68,109 @@ const modalStyles = StyleSheet.create({
   btnText: { fontFamily: F.bodySemi, color: '#fff', fontSize: 15 },
 } as any);
 
+const MAX_DATES = 10;
+const MAX_TICKETS = 10;
+const MIN_VIEW_OPTIONS = [
+  { label: 'Any', value: 0 },
+  { label: '500+', value: 500 },
+  { label: '1K+', value: 1_000 },
+  { label: '5K+', value: 5_000 },
+  { label: '10K+', value: 10_000 },
+  { label: '25K+', value: 25_000 },
+  { label: '50K+', value: 50_000 },
+];
+const FOLLOWING_OPTIONS = MIN_FOLLOWER_OPTIONS.map(o => (o.value === 0 ? { ...o, label: 'Any size' } : o));
+type PlatformChoice = 'tiktok' | 'instagram' | 'either' | 'both';
+const PLATFORM_LABEL: Record<PlatformChoice, string> = { tiktok: 'TikTok only', instagram: 'Instagram only', either: 'Either', both: 'Both' };
+
+const fmtDate = (d: Date) =>
+  d.toLocaleDateString('en-US', { timeZone: 'America/Chicago', weekday: 'short', month: 'short', day: 'numeric' }) + ' at ' +
+  d.toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' });
+const fmtDay = (d: Date) => d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+const kLabel = (n: number) => (n >= 1000 ? `${n / 1000}K` : String(n));
+
+const B = ({ children }: { children: React.ReactNode }) => <Text style={{ fontFamily: F.bodySemi, color: C.ink }}>{children}</Text>;
+
 export default function CreateCircuitScreen() {
   const navigation = useNavigation<any>();
   const [businessId, setBusinessId] = useState<string | null>(null);
-  const [businessName, setBusinessName] = useState<string>('');
   const [step, setStep] = useState(1);
+  const [backToReview, setBackToReview] = useState(false);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data: { user } }) => {
       if (!user) return;
-      supabase.from('businesses').select('id, business_name').eq('profile_id', user.id).single()
-        .then(({ data }) => { setBusinessId(data?.id ?? null); setBusinessName(data?.business_name ?? ''); });
+      supabase.from('businesses').select('id').eq('profile_id', user.id).single()
+        .then(({ data }) => setBusinessId(data?.id ?? null));
     });
   }, []);
 
-  // Step 1
+  // Step 1: the event
   const [title, setTitle] = useState('');
   const [eventLink, setEventLink] = useState('');
   const [description, setDescription] = useState('');
+  const [dates, setDates] = useState<Date[]>([]);
+  const [adding, setAdding] = useState(true);
+  const defaultWhen = () => { const d = new Date(Date.now() + 86_400_000); d.setHours(20, 0, 0, 0); return d; };
+  const [newWhen, setNewWhen] = useState<Date>(defaultWhen);
+  const [ticketsPer, setTicketsPer] = useState<number>(2);
+  const [hasCosts, setHasCosts] = useState<boolean | null>(null);
+  const [costs, setCosts] = useState('');
 
-  // Step 2
-  const [maxRedemptions, setMaxRedemptions] = useState<number>(4);
-  const [showCreatorPicker, setShowCreatorPicker] = useState(false);
+  // Step 2: who
+  const [minFollowing, setMinFollowing] = useState<number>(5_000);
+  const [showMinPicker, setShowMinPicker] = useState(false);
+  const [minViews, setMinViews] = useState<number>(0);
+  const [showViewsPicker, setShowViewsPicker] = useState(false);
+  const [platform, setPlatform] = useState<PlatformChoice | null>(null);
+
+  // Step 3: how
   const [approvalMode, setApprovalMode] = useState<'instant' | 'manual' | null>(null);
-  const [deadline, setDeadline] = useState<Date | null>(null);
-  const [scheduleType, setScheduleType] = useState<'one_time' | 'recurring' | null>(null);
-  const [eventDay, setEventDay] = useState<Date | null>(null);
-  const [eventTime, setEventTime] = useState('');
-  const [ampm, setAmpm] = useState<'AM' | 'PM' | null>(null);
-  /** "8" / "8:30" + AM/PM → full time string, or '' if incomplete. */
-  const fullTime = /^(1[0-2]|[1-9])(:[0-5]\d)?$/.test(eventTime.trim()) && ampm ? `${eventTime.trim()} ${ampm}` : '';
-  const [anyDate, setAnyDate] = useState<boolean | null>(null);
-  const [scheduleNote, setScheduleNote] = useState('');
-  const [ticketsPer, setTicketsPer] = useState<number>(2); // creator + guests
-  const guestCount = ticketsPer - 1;
-  const [codeMode, setCodeMode] = useState<'shared' | 'list'>('shared');
-  const [sharedCode, setSharedCode] = useState('');
+  const [codeMode, setCodeMode] = useState<'list' | 'shared'>('list');
   const [codeList, setCodeList] = useState('');
   const parsedCodes = parseCodes(codeList);
-  const [minFollowing, setMinFollowing] = useState<number | null>(5_000); // follower count
-  const [showMinPicker, setShowMinPicker] = useState(false);
-  const [platformChoice, setPlatformChoice] = useState<'either' | 'tiktok' | 'instagram'>('either');
-  const [showPlatform, setShowPlatform] = useState(false);
-
-  // Derived eligibility in the shape the rest of the app expects.
-  // Legacy range fields: every tier that can contain someone at/above the minimum.
-  const eligibleRanges = minFollowing === null ? [] : FOLLOWER_RANGES.filter(r => TIER_UPPER[r] > minFollowing);
-  const selectedPlatforms: ('tiktok' | 'instagram')[] =
-    platformChoice === 'either' ? ['tiktok', 'instagram'] : [platformChoice];
-  const platformFollowers = { tiktok: eligibleRanges, instagram: eligibleRanges };
+  const [sharedCode, setSharedCode] = useState('');
+  const [sharedCount, setSharedCount] = useState(5);
+  const [deadline, setDeadline] = useState<Date | null>(null);
 
   const [loading, setLoading] = useState(false);
-  const [agreedToHonor, setAgreedToHonor] = useState(false);
-  const [infoModal, setInfoModal] = useState<{ title: string; body: string } | null>(null);
+  const sortedDates = [...dates].sort((a, b) => a.getTime() - b.getTime());
+  const creatorCount = approvalMode === 'instant' ? (codeMode === 'list' ? parsedCodes.length : sharedCount) : null;
+
+  // Legacy range fields, filled from the numeric minimum.
+  const eligibleRanges = FOLLOWER_RANGES.filter(r => TIER_UPPER[r] > minFollowing);
+  const platforms: ('tiktok' | 'instagram')[] = platform === 'tiktok' || platform === 'instagram' ? [platform] : ['tiktok', 'instagram'];
+
+  function addDate() {
+    // The picker's day and clock time, read as Chicago time.
+    const d = chicagoOnDay(newWhen, newWhen.getHours(), newWhen.getMinutes());
+    if (d.getTime() <= Date.now()) { Alert.alert('Pick a future date', 'That date and time has already passed.'); return; }
+    if (dates.some(x => x.getTime() === d.getTime())) { Alert.alert('Already added', 'You already added that date.'); return; }
+    setDates([...dates, d]);
+    setNewWhen(defaultWhen()); setAdding(false);
+  }
 
   function validateStep(s: number): string | null {
     if (s === 1) {
       if (!title.trim()) return 'Please enter an event name.';
       if (!eventLink.trim()) return 'Please add a link where creators can buy tickets.';
+      if (!dates.length) return 'Add at least one date. Tap "Add date" after picking the day and time.';
+      if (ticketsPer < 1) return 'Each creator needs at least 1 ticket.';
+      if (hasCosts === null) return 'Tell creators whether they will have to pay for anything.';
+      if (hasCosts && !costs.trim()) return 'Tell creators what they will pay for.';
     }
     if (s === 2) {
-      if (!approvalMode) return 'Choose how creators get tickets.';
-      if (!scheduleType) return 'Tell creators when the event is.';
-      if (scheduleType === 'one_time') {
-        if (!eventDay) return 'Pick the event date.';
-        if (!/^(1[0-2]|[1-9])(:[0-5]\d)?$/.test(eventTime.trim())) return 'Add the start time, like 8:00.';
-        if (!ampm) return 'Pick AM or PM for the start time.';
+      if (!platform) return 'Choose which platform creators should post on.';
+    }
+    if (s === 3) {
+      if (!approvalMode) return 'Choose how you want to pick creators.';
+      if (approvalMode === 'instant') {
+        if (codeMode === 'list' && !parsedCodes.length) return 'Add your codes, one per line.';
+        if (codeMode === 'shared' && !sharedCode.trim()) return 'Add the code creators will use.';
+      } else {
+        if (!deadline) return 'Pick a deadline for creators to say they are interested.';
+        if (sortedDates[0] && endOfDay(deadline) > sortedDates[0]) return 'The deadline has to be before your first event date.';
       }
-      if (approvalMode === 'manual') {
-        if (scheduleType === 'recurring') {
-          if (anyDate === null) return 'Choose which dates creators can pick.';
-          if (anyDate === false && !scheduleNote.trim()) return 'Tell creators which days or times you prefer.';
-        }
-        if (!deadline) return 'Pick a date to send invites by.';
-        if (scheduleType === 'one_time' && eventDay && deadline > eventDay) return 'Send invites before the event date.';
-        return null;
-      }
-      if (minFollowing === null) return 'Please choose a minimum following.';
-      if (!maxRedemptions || maxRedemptions < 1) return 'Please choose how many creators get tickets.';
-      if (approvalMode === 'instant' && codeMode === 'shared' && !sharedCode.trim()) return 'Please add the ticket code creators will use.';
-      if (approvalMode === 'instant' && codeMode === 'list' && parsedCodes.length < maxRedemptions)
-        return `Please add at least ${maxRedemptions} codes, one for each creator (you have ${parsedCodes.length}).`;
     }
     return null;
   }
@@ -154,6 +178,7 @@ export default function CreateCircuitScreen() {
   function handleNext() {
     const err = validateStep(step);
     if (err) { Alert.alert('Required', err); return; }
+    if (backToReview) { setBackToReview(false); setStep(4); return; }
     setStep(step + 1);
   }
 
@@ -162,39 +187,53 @@ export default function CreateCircuitScreen() {
     else setStep(step - 1);
   }
 
+  function editStep(n: number) { setBackToReview(true); setStep(n); }
+
   async function handleCreate() {
-    const err = validateStep(3);
-    if (err) { Alert.alert('Required', err); return; }
-    if (!agreedToHonor) { Alert.alert('Required', 'Please acknowledge your responsibility to honor these tickets.'); return; }
+    for (const s of [1, 2, 3]) {
+      const err = validateStep(s);
+      if (err) { Alert.alert('Required', err); setStep(s); return; }
+    }
     if (!businessId) { Alert.alert('Error', 'Business profile not found.'); return; }
 
     setLoading(true);
     try {
+      // A card must be on file before posting (charged monthly, only for live videos).
+      let { card } = await getBilling();
+      if (!card) {
+        const go = await new Promise<boolean>((resolve) => Alert.alert(
+          'Add a payment method',
+          `Your first video is free. After that, $${PRICE_PER_VIDEO} per video, only once it's live, billed monthly.`,
+          [{ text: 'Not now', style: 'cancel', onPress: () => resolve(false) }, { text: 'Add card', onPress: () => resolve(true) }],
+        ));
+        if (go) card = await addCard();
+        if (!card) { setLoading(false); return; }
+      }
+      const iso = sortedDates.map(d => d.toISOString());
       const { data: circuit, error } = await supabase.from('circuits').insert({
         business_id: businessId,
-        title,
+        title: title.trim(),
         event_link: eventLink.trim() || null,
         description,
         redemption_type: 'code',
         code_mode: approvalMode === 'instant' ? codeMode : null,
         approval_mode: approvalMode,
         request_deadline: approvalMode === 'manual' && deadline ? endOfDay(deadline).toISOString() : null,
-        schedule_type: scheduleType,
-        schedule_note: approvalMode === 'manual' && scheduleType === 'recurring' && anyDate === false ? scheduleNote.trim() : null,
-        event_at: scheduleType === 'one_time' && eventDay && parseTime(fullTime)
-          ? (() => { const [h, m] = parseTime(fullTime)!; return chicagoOnDay(eventDay, h, m).toISOString(); })()
-          : null,
-        eligibility_min_followers: approvalMode === 'manual' ? '' : [...new Set(selectedPlatforms.flatMap(p => platformFollowers[p]))].join(','),
-        required_platform: approvalMode === 'manual' || selectedPlatforms.length === 2 ? 'either' : selectedPlatforms[0],
-        platform_followers: approvalMode === 'manual' ? null : Object.fromEntries(selectedPlatforms.map(p => [p, platformFollowers[p]])),
-        max_redemptions: approvalMode === 'manual' ? null : maxRedemptions,
-        guest_count: guestCount,
-        min_followers: approvalMode === 'manual' ? null : minFollowing,
+        schedule_type: 'one_time',
+        event_dates: iso,
+        event_at: iso[iso.length - 1], // the last date: the event is over after it
+        creator_costs: hasCosts ? costs.trim() : null,
+        eligibility_min_followers: eligibleRanges.join(','),
+        required_platform: platform,
+        platform_followers: Object.fromEntries(platforms.map(p => [p, eligibleRanges])),
+        max_redemptions: creatorCount,
+        guest_count: ticketsPer - 1,
+        min_followers: minFollowing,
+        min_median_views: minViews || null,
         starts_at: new Date().toISOString().split('T')[0],
         expires_at: null, // stays open until every spot is claimed or the business pauses it
         is_active: true,
       }).select().single();
-
       if (error) throw error;
 
       const codes = approvalMode === 'manual' ? [] : codeMode === 'shared' ? [sharedCode.trim()] : parsedCodes;
@@ -206,7 +245,7 @@ export default function CreateCircuitScreen() {
         throw codeErr;
       }
 
-      // Notify eligible creators server-side — push tokens never leave the server
+      // Notify eligible creators server-side; push tokens never leave the server
       supabase.functions.invoke('notify-new-circuit', { body: { circuitId: circuit.id } });
 
       trackEvent('circuit_created', {
@@ -215,8 +254,11 @@ export default function CreateCircuitScreen() {
         code_mode: codeMode,
         approval_mode: approvalMode,
         tickets_per_creator: ticketsPer,
-        max_redemptions: maxRedemptions,
-        follower_ranges: [...new Set(selectedPlatforms.flatMap(p => platformFollowers[p]))],
+        max_redemptions: creatorCount,
+        date_count: iso.length,
+        min_followers: minFollowing,
+        min_median_views: minViews,
+        required_platform: platform,
       });
       navigation.navigate('CircuitLive', { mode: approvalMode, tickets: ticketsPer, circuit });
     } catch (e: any) {
@@ -227,17 +269,46 @@ export default function CreateCircuitScreen() {
   }
 
   const STEPS = [
-    { number: 1, title: 'Tell creators about your event', subtitle: '' },
-    { number: 2, title: 'Choose your creators', subtitle: 'Who gets tickets, and how many' },
-    { number: 3, title: 'Ready to publish', subtitle: '' },
+    'Tell creators about your event',
+    'What type of creators do you want to work with?',
+    'How do you want to choose who to work with?',
+    'Review and publish',
   ];
 
-  const currentStep = STEPS[step - 1];
+  const radio = (on: boolean, label: string, sub: string, onPress: () => void) => (
+    <TouchableOpacity style={[styles.modeCard, on && styles.modeCardOn]} onPress={onPress} activeOpacity={0.85}>
+      <View style={[styles.radio, on && styles.radioOn]} />
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.modeTitle, on && { color: C.accent }]}>{label}</Text>
+        {!!sub && <Text style={styles.modeSub}>{sub}</Text>}
+      </View>
+    </TouchableOpacity>
+  );
+
+  const reviewRow = (text: React.ReactNode, n: number) => (
+    <View style={styles.reviewRow}>
+      <Text style={styles.reviewText}>{text}</Text>
+      <TouchableOpacity onPress={() => editStep(n)} hitSlop={10}><Text style={styles.editLink}>Edit</Text></TouchableOpacity>
+    </View>
+  );
+
+  const reviewBy = deadline ? new Date(endOfDay(deadline).getTime() + 48 * 3_600_000) : null;
+  const platformText = platform === 'tiktok' ? 'TikTok' : platform === 'instagram' ? 'Instagram'
+    : platform === 'both' ? 'TikTok and Instagram' : 'TikTok or Instagram';
+  const nextSteps = approvalMode === 'instant' ? [
+    'We notify eligible creators, starting with the largest accounts.',
+    dates.length > 1 ? 'Creators claim a code and pick their date.' : 'Creators claim a code.',
+    "After the event, they post and submit their video in the app. You'll see views as they come in.",
+  ] : [
+    'We notify every eligible creator.',
+    `On ${deadline ? fmtDay(deadline) : 'your deadline'} you'll get the list of interested creators, with their stats.`,
+    'You have 48 hours to pick creators and send their tickets.',
+    'After the event, they post and submit their video in the app.',
+  ];
 
   return (
     <SafeAreaView style={styles.container}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
-        {/* Header */}
         <View style={styles.header}>
           <TouchableOpacity onPress={handleBack} style={styles.backBtn}>
             <Icon name={step === 1 ? 'close' : 'back'} size={20} color={C.ink} />
@@ -246,349 +317,281 @@ export default function CreateCircuitScreen() {
           <View style={{ width: 36 }} />
         </View>
 
-        {/* Step indicator */}
         <View style={styles.stepIndicator}>
-          {STEPS.map(s => (
-            <View key={s.number} style={styles.stepDotRow}>
-              <View style={[styles.stepDot, step === s.number && styles.stepDotActive, step > s.number && styles.stepDotDone]} />
-              {s.number < 3 && <View style={[styles.stepLine, step > s.number && styles.stepLineDone]} />}
+          {STEPS.map((_, i) => (
+            <View key={i} style={styles.stepDotRow}>
+              <View style={[styles.stepDot, step === i + 1 && styles.stepDotActive, step > i + 1 && styles.stepDotDone]} />
+              {i < STEPS.length - 1 && <View style={[styles.stepLine, step > i + 1 && styles.stepLineDone]} />}
             </View>
           ))}
         </View>
 
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-          {/* Step header */}
-          <Text style={styles.stepLabel}>STEP {step} OF 3</Text>
-          <Text style={styles.pageTitle}>{currentStep.title}</Text>
-          {!!currentStep.subtitle && <Text style={styles.subtitle}>{currentStep.subtitle}</Text>}
+          <Text style={styles.stepLabel}>STEP {step} OF {STEPS.length}</Text>
+          <Text style={[styles.pageTitle, { marginBottom: 20 }]}>{STEPS[step - 1]}</Text>
 
-          {/* ── STEP 1 ── */}
+          {/* ── STEP 1: the event ── */}
           {step === 1 && (
             <>
-              <Text style={styles.label}>Event Name *</Text>
-              <TextInput
-                style={styles.input}
-                value={title}
-                onChangeText={t => setTitle(t.slice(0, 35))}
-                placeholder="e.g. Summer Rooftop Launch Party"
-                placeholderTextColor={C.muted2}
-                autoCapitalize="words"
-                maxLength={35}
-              />
+              <Text style={styles.label}>Event name <Text style={styles.req}>*</Text></Text>
+              <TextInput style={styles.input} value={title} onChangeText={t => setTitle(t.slice(0, 35))}
+                placeholder="e.g. Summer Rooftop Launch Party" placeholderTextColor={C.muted2} autoCapitalize="words" maxLength={35} />
 
-              <Text style={styles.label}>Ticket link *</Text>
+              <Text style={styles.label}>Ticket link <Text style={styles.req}>*</Text></Text>
               <Text style={styles.hint}>Your event or ticket page.</Text>
-              <TextInput
-                style={styles.input}
-                value={eventLink}
-                onChangeText={setEventLink}
-                placeholder="https://…"
-                placeholderTextColor={C.muted2}
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="url"
-              />
+              <TextInput style={styles.input} value={eventLink} onChangeText={setEventLink} placeholder="https://..."
+                placeholderTextColor={C.muted2} autoCapitalize="none" autoCorrect={false} keyboardType="url" />
 
-              <Text style={styles.label}>Event Description (optional)</Text>
-              <TextInput
-                style={[styles.input, styles.multiline]}
-                value={description}
-                onChangeText={setDescription}
-                placeholder="Why will creators love attending your event?"
-                placeholderTextColor={C.muted2}
-                multiline
-                numberOfLines={4}
-              />
+              <Text style={styles.label}>Event description (optional)</Text>
+              <TextInput style={[styles.input, styles.multiline]} value={description} onChangeText={setDescription}
+                placeholder="Why will creators love attending your event?" placeholderTextColor={C.muted2} multiline numberOfLines={4} />
+
+              <Text style={styles.label}>When is it? <Text style={styles.req}>*</Text></Text>
+              {sortedDates.map(d => (
+                <View key={d.getTime()} style={styles.dateRow}>
+                  <Text style={styles.dateRowText}>{fmtDate(d)}</Text>
+                  <TouchableOpacity onPress={() => setDates(dates.filter(x => x.getTime() !== d.getTime()))} hitSlop={10}>
+                    <Icon name="close" size={16} color={C.muted} />
+                  </TouchableOpacity>
+                </View>
+              ))}
+              {adding ? (
+                <View style={styles.dateEditor}>
+                  {/* Apple's compact pickers can't take a font size, so they're scaled down to match our text. */}
+                  <View style={styles.pickRow}>
+                    <View style={styles.pickScale}>
+                      <DateTimePicker value={newWhen} mode="date" display="compact" minimumDate={new Date()} accentColor={C.accent}
+                        onChange={(_, d) => d && setNewWhen(w => { const n = new Date(w); n.setFullYear(d.getFullYear(), d.getMonth(), d.getDate()); return n; })} />
+                      <DateTimePicker value={newWhen} mode="time" display="compact" minuteInterval={5} accentColor={C.accent}
+                        onChange={(_, d) => d && setNewWhen(w => { const n = new Date(w); n.setHours(d.getHours(), d.getMinutes(), 0, 0); return n; })} />
+                    </View>
+                    <TouchableOpacity style={styles.smallBtn} onPress={addDate}><Text style={styles.smallBtnText}>Add</Text></TouchableOpacity>
+                  </View>
+                  {dates.length > 0 && (
+                    <TouchableOpacity onPress={() => setAdding(false)} style={{ marginTop: 8 }}><Text style={styles.editLink}>Cancel</Text></TouchableOpacity>
+                  )}
+                </View>
+              ) : dates.length < MAX_DATES ? (
+                <TouchableOpacity onPress={() => setAdding(true)} style={{ paddingVertical: 10 }}>
+                  <Text style={styles.editLink}>+ Add another date</Text>
+                </TouchableOpacity>
+              ) : null}
+              {dates.length > 1 && <Text style={styles.hint}>Creators pick one date. Your spots are shared across all dates.</Text>}
+
+              <Text style={[styles.label, styles.labelGap]}>What are you offering creators? <Text style={styles.req}>*</Text></Text>
+              <View style={styles.stepper}>
+                <Text style={styles.stepperValue}>{ticketsPer}</Text>
+                <Text style={styles.stepperUnit}>{ticketsPer === 1 ? 'ticket' : 'tickets'} to the event</Text>
+                <TouchableOpacity style={[styles.stepperBtn, ticketsPer <= 1 && { opacity: 0.4 }]} disabled={ticketsPer <= 1}
+                  onPress={() => setTicketsPer(n => Math.max(1, n - 1))}><Text style={styles.stepperBtnText}>−</Text></TouchableOpacity>
+                <TouchableOpacity style={[styles.stepperBtn, ticketsPer >= MAX_TICKETS && { opacity: 0.4 }]} disabled={ticketsPer >= MAX_TICKETS}
+                  onPress={() => setTicketsPer(n => Math.min(MAX_TICKETS, n + 1))}><Text style={styles.stepperBtnText}>+</Text></TouchableOpacity>
+              </View>
+              <Text style={[styles.hint, { marginTop: 8 }]}>We recommend giving each creator at least 2 tickets so they can attend with a friend.</Text>
+
+              <Text style={[styles.label, styles.labelGap]}>Will creators have to pay for anything? <Text style={styles.req}>*</Text></Text>
+              <Text style={styles.hint}>For example, tipping staff.</Text>
+              <View style={styles.modeCol}>
+                {radio(hasCosts === false, 'No', '', () => setHasCosts(false))}
+                {radio(hasCosts === true, 'Yes', '', () => setHasCosts(true))}
+              </View>
+              {hasCosts && (
+                <TextInput style={[styles.input, { marginTop: 10 }]} value={costs} onChangeText={setCosts} maxLength={140}
+                  placeholder="What is it? e.g. Tip for the bartender" placeholderTextColor={C.muted2} />
+              )}
             </>
           )}
 
-          {/* ── STEP 2 ── */}
+          {/* ── STEP 2: who ── */}
           {step === 2 && (
             <>
-              <Text style={styles.label}>How do creators get tickets? <Text style={styles.req}>*</Text></Text>
-              <View style={styles.modeCol}>
-                {([
-                  ['instant', 'Instant claim', 'Creators who meet your requirements claim tickets and get your code right away. Requires a discount code creators can redeem online right away.'],
-                  ['manual', 'Request an invite', 'Creators request an invite before a deadline. You invite or decline each one and choose how they get tickets.'],
-                ] as const).map(([val, label, sub]) => {
-                  const on = approvalMode === val;
-                  return (
-                    <TouchableOpacity key={val} style={[styles.modeCard, on && styles.modeCardOn]} onPress={() => setApprovalMode(val)} activeOpacity={0.85}>
-                      <View style={[styles.radio, on && styles.radioOn]} />
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.modeTitle, on && { color: C.accent }]}>{label}</Text>
-                        <Text style={styles.modeSub}>{sub}</Text>
-                      </View>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-
-              {approvalMode && (<>
-                  <Text style={[styles.label, styles.labelGap]}>When is it? <Text style={styles.req}>*</Text></Text>
-                  <View style={styles.platformRow}>
-                    {([['one_time', 'One time'], ['recurring', 'Recurring / multiple dates']] as const).map(([val, label]) => (
-                      <TouchableOpacity key={val} style={[styles.platformChip, scheduleType === val && styles.chipSelected]} onPress={() => setScheduleType(val)}>
-                        <Text style={[styles.chipText, { color: C.ink }, scheduleType === val && styles.chipTextSelected]}>{label}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-
-                  {scheduleType === 'one_time' && (
-                    <View style={{ marginTop: 14 }}>
-                      <DatePicker value={eventDay} onChange={setEventDay} minDate={new Date(Date.now() + 86_400_000)} />
-                      <Text style={[styles.label, { marginTop: 14 }]}>Start time</Text>
-                      <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
-                        <TextInput style={[styles.input, { flex: 1 }]} value={eventTime}
-                          onChangeText={t => setEventTime(t.replace(/[^\d:]/g, '').slice(0, 5))}
-                          placeholder="8:00" placeholderTextColor={C.muted2} keyboardType="numbers-and-punctuation" maxLength={5} />
-                        {(['AM', 'PM'] as const).map(v => (
-                          <TouchableOpacity key={v} onPress={() => setAmpm(v)}
-                            style={{ paddingVertical: 14, paddingHorizontal: 18, borderRadius: 999, borderWidth: 1.5,
-                              borderColor: ampm === v ? C.accent : C.line2, backgroundColor: ampm === v ? C.accent : C.card }}>
-                            <Text style={{ fontFamily: F.bodySemi, fontSize: 15, color: ampm === v ? '#fff' : C.ink }}>{v}</Text>
-                          </TouchableOpacity>
-                        ))}
-                      </View>
-                    </View>
-                  )}
-
-                  {scheduleType === 'recurring' && approvalMode === 'instant' && (
-                    <Text style={[styles.hint, { marginTop: 10 }]}>Creators pick a date from your event page and tell us which day they're going.</Text>
-                  )}
-                  {scheduleType === 'recurring' && approvalMode === 'manual' && (
-                    <View style={{ marginTop: 14, gap: 10 }}>
-                      {([[true, 'Any date on our event page', 'Creators pick dates that work for them from your event page.'],
-                         [false, 'We prefer certain days or times', 'Tell creators what works best for you.']] as const).map(([val, label, sub]) => {
-                        const on = anyDate === val;
-                        return (
-                          <TouchableOpacity key={String(val)} style={[styles.modeCard, on && styles.modeCardOn]} onPress={() => setAnyDate(val)} activeOpacity={0.85}>
-                            <View style={[styles.radio, on && styles.radioOn]} />
-                            <View style={{ flex: 1 }}>
-                              <Text style={[styles.modeTitle, on && { color: C.accent }]}>{label}</Text>
-                              <Text style={styles.modeSub}>{sub}</Text>
-                            </View>
-                          </TouchableOpacity>
-                        );
-                      })}
-                      {anyDate === false && (
-                        <TextInput style={[styles.input, { marginBottom: 0 }]} value={scheduleNote} onChangeText={setScheduleNote}
-                          placeholder="e.g. Weeknights only, or Fri–Sat 8 PM shows" placeholderTextColor={C.muted2} maxLength={140} />
-                      )}
-                      <Text style={styles.hint}>Creators choose up to 3 dates when they ask for tickets. You pick one when you invite them.</Text>
-                    </View>
-                  )}
-
-              </>)}
-
-              {approvalMode === 'manual' && (
-                <>
-                  <Text style={[styles.label, styles.labelGap]}>Send invites by <Text style={styles.req}>*</Text></Text>
-                  <Text style={styles.hint}>Creators can request an invite until this date. You can invite anytime, even before it.</Text>
-                  <DatePicker value={deadline} onChange={setDeadline} minDate={new Date(Date.now() + 86_400_000)} />
-                  {deadline && (
-                    <Text style={[styles.hint, { marginTop: 8 }]}>
-                      Deadline: {deadline.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })} at 11:59 PM
-                    </Text>
-                  )}
-                </>
-              )}
-
-              {approvalMode && (<>
-                <Text style={[styles.label, styles.labelGap]}>How many tickets does each creator get? <Text style={styles.req}>*</Text></Text>
-                <View style={styles.chips}>
-                  {[1, 2, 3, 4, 5].map(n => (
-                    <TouchableOpacity key={n} style={[styles.chip, ticketsPer === n && styles.chipSelected]} onPress={() => setTicketsPer(n)}>
-                      <Text style={[styles.chipText, ticketsPer === n && styles.chipTextSelected]}>{n}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-                <Text style={[styles.hint, { marginTop: -12 }]}>
-                  {ticketsPer === 1 ? 'Just one ticket, for the creator.' : ticketsPer === 2 ? '2 tickets: the creator can bring a friend.' : `${ticketsPer} tickets: the creator can bring ${ticketsPer - 1} friends.`}
-                </Text>
-              </>)}
-
-              {approvalMode === 'instant' && (<>
-              <Text style={[styles.label, styles.labelGap]}>Minimum following <Text style={styles.req}>*</Text></Text>
-              <Text style={styles.hint}>Creators with larger followings will get first access.</Text>
+              <Text style={styles.label}>Creators with a following of at least</Text>
               <TouchableOpacity style={styles.picker} onPress={() => setShowMinPicker(v => !v)}>
-                <Text style={minFollowing !== null ? styles.pickerValue : styles.pickerPlaceholder}>
-                  {minFollowing !== null ? minFollowersLabel(minFollowing) : 'Select a minimum'}
-                </Text>
+                <Text style={styles.pickerValue}>{FOLLOWING_OPTIONS.find(o => o.value === minFollowing)?.label ?? minFollowersLabel(minFollowing)}</Text>
                 <Icon name="chevron-down" size={18} color={C.inkSoft} />
               </TouchableOpacity>
               {showMinPicker && (
-                <View style={styles.pickerDropdown}>
-                  {MIN_FOLLOWER_OPTIONS.map(opt => (
-                    <TouchableOpacity
-                      key={opt.label}
-                      style={[styles.pickerOption, minFollowing === opt.value && styles.pickerOptionSelected]}
-                      onPress={() => { setMinFollowing(opt.value); setShowMinPicker(false); }}
-                    >
+                <View style={[styles.pickerDropdown, { marginTop: -16, marginBottom: 20 }]}>
+                  {FOLLOWING_OPTIONS.map(opt => (
+                    <TouchableOpacity key={opt.label} style={[styles.pickerOption, minFollowing === opt.value && styles.pickerOptionSelected]}
+                      onPress={() => { setMinFollowing(opt.value); setShowMinPicker(false); }}>
                       <Text style={[styles.pickerOptionText, minFollowing === opt.value && styles.pickerOptionTextSelected]}>{opt.label}</Text>
                     </TouchableOpacity>
                   ))}
                 </View>
               )}
 
-              {showPlatform ? (
-                <View style={styles.platformCard}>
-                  <View style={styles.platformHeader}>
-                    <Text style={styles.platformTitle}>Platform</Text>
-                    <TouchableOpacity onPress={() => setPlatformChoice('either')}>
-                      <Text style={[styles.platformEither, platformChoice === 'either' && styles.platformEitherOn]}>Either is fine</Text>
+              <Text style={styles.label}>Creators with median views of at least</Text>
+              <Text style={styles.hint}>Their typical video over the last 30 days.</Text>
+              <TouchableOpacity style={styles.picker} onPress={() => setShowViewsPicker(v => !v)}>
+                <Text style={styles.pickerValue}>{MIN_VIEW_OPTIONS.find(o => o.value === minViews)?.label}</Text>
+                <Icon name="chevron-down" size={18} color={C.inkSoft} />
+              </TouchableOpacity>
+              {showViewsPicker && (
+                <View style={[styles.pickerDropdown, { marginTop: -16, marginBottom: 20 }]}>
+                  {MIN_VIEW_OPTIONS.map(opt => (
+                    <TouchableOpacity key={opt.label} style={[styles.pickerOption, minViews === opt.value && styles.pickerOptionSelected]}
+                      onPress={() => { setMinViews(opt.value); setShowViewsPicker(false); }}>
+                      <Text style={[styles.pickerOptionText, minViews === opt.value && styles.pickerOptionTextSelected]}>{opt.label}</Text>
                     </TouchableOpacity>
-                  </View>
-                  <View style={styles.platformRow}>
-                    {([['tiktok', 'TikTok only'], ['instagram', 'Instagram only']] as const).map(([val, label]) => {
-                      const on = platformChoice === val;
-                      return (
-                        <TouchableOpacity
-                          key={val}
-                          style={[styles.platformChip, on && styles.chipSelected]}
-                          onPress={() => setPlatformChoice(on ? 'either' : val)}
-                        >
-                          <Text style={[styles.chipText, { color: C.ink }, on && styles.chipTextSelected]}>{label}</Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </View>
-                  <Text style={styles.platformNote}>
-                    If you don't choose one, creators can post on either TikTok or Instagram as long as they meet the follower requirement.
-                  </Text>
+                  ))}
                 </View>
-              ) : (
-                <TouchableOpacity style={styles.platformLink} onPress={() => setShowPlatform(true)} activeOpacity={0.7}>
-                  <Icon name="cog" size={14} color={C.accent} stroke={1.8} />
-                  <Text style={styles.platformLinkText}>Want a specific platform? Choose it here.</Text>
-                </TouchableOpacity>
               )}
 
-              <Text style={[styles.label, styles.labelGap]}>How many creators get tickets? <Text style={styles.req}>*</Text></Text>
-              <View style={styles.stepper}>
-                <Text style={styles.stepperValue}>{maxRedemptions}</Text>
-                <Text style={styles.stepperUnit}>creators</Text>
-                <TouchableOpacity
-                  style={[styles.stepperBtn, maxRedemptions <= 1 && { opacity: 0.4 }]}
-                  onPress={() => setMaxRedemptions(n => Math.max(1, n - 1))}
-                  disabled={maxRedemptions <= 1}
-                >
-                  <Text style={styles.stepperBtnText}>−</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.stepperBtn, maxRedemptions >= MAX_CREATORS && { opacity: 0.4 }]}
-                  onPress={() => setMaxRedemptions(n => Math.min(MAX_CREATORS, n + 1))}
-                  disabled={maxRedemptions >= MAX_CREATORS}
-                >
-                  <Text style={styles.stepperBtnText}>+</Text>
-                </TouchableOpacity>
+              <View style={styles.costBox}>
+                <Text style={styles.costNote}>Reminder: creators on Local Current are local to Chicago.</Text>
               </View>
 
-              <Text style={styles.summary}>
-                {maxRedemptions * ticketsPer} tickets total ({maxRedemptions} creators × {ticketsPer})
-              </Text>
-
-              {(<>
-              <Text style={[styles.label, styles.labelGap]}>Ticket code <Text style={styles.req}>*</Text></Text>
-              <Text style={styles.hint}>Creators enter this on your ticket site to get {ticketsPer} free {ticketsPer === 1 ? 'ticket' : 'tickets'}.</Text>
-              <View style={styles.platformRow}>
-                {([['shared', 'One code for everyone'], ['list', 'Unique code per creator']] as const).map(([val, label]) => {
-                  const on = codeMode === val;
-                  return (
-                    <TouchableOpacity key={val} style={[styles.platformChip, on && styles.chipSelected]} onPress={() => setCodeMode(val)}>
-                      <Text style={[styles.chipText, { color: C.ink }, on && styles.chipTextSelected]}>{label}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
+              <Text style={[styles.label, styles.labelGap]}>Which platform do you want them to post on? <Text style={styles.req}>*</Text></Text>
+              <View style={styles.chips}>
+                {(['tiktok', 'instagram', 'either', 'both'] as const).map(p => (
+                  <TouchableOpacity key={p} style={[styles.chip, platform === p && styles.chipSelected]} onPress={() => setPlatform(p)}>
+                    <Text style={[styles.chipText, platform === p && styles.chipTextSelected]}>{PLATFORM_LABEL[p]}</Text>
+                  </TouchableOpacity>
+                ))}
               </View>
-              {codeMode === 'shared' ? (
-                <TextInput
-                  style={[styles.input, { marginTop: 12 }]}
-                  value={sharedCode}
-                  onChangeText={setSharedCode}
-                  placeholder="e.g. LOCALCURRENT"
-                  placeholderTextColor={C.muted2}
-                  autoCapitalize="characters"
-                  autoCorrect={false}
-                />
-              ) : (
+              {platform === 'both' && (
+                <Text style={[styles.hint, { marginTop: -12 }]}>Creators must meet your criteria on both accounts and post on both.</Text>
+              )}
+            </>
+          )}
+
+          {/* ── STEP 3: how ── */}
+          {step === 3 && (
+            <>
+              <View style={styles.modeCol}>
+                {radio(approvalMode === 'instant', 'Do it for me',
+                  "I'll provide codes, then eligible creators can claim tickets right away on the event page.",
+                  () => setApprovalMode('instant'))}
+                {radio(approvalMode === 'manual', "I'll pick them",
+                  "Eligible creators can say they're interested before a deadline, then I'll choose who gets tickets.",
+                  () => setApprovalMode('manual'))}
+              </View>
+
+              {approvalMode === 'instant' && (
                 <>
-                  <TextInput
-                    style={[styles.input, styles.multiline, { marginTop: 12 }]}
-                    value={codeList}
-                    onChangeText={setCodeList}
-                    placeholder={'One code per line\nLC-A1B2\nLC-C3D4'}
-                    placeholderTextColor={C.muted2}
-                    autoCapitalize="characters"
-                    autoCorrect={false}
-                    multiline
-                  />
-                  <Text style={[styles.hint, parsedCodes.length >= maxRedemptions && { color: C.ok }]}>
-                    {parsedCodes.length} of {maxRedemptions} codes added
+                  <Text style={[styles.hint, { marginTop: 12 }]}>
+                    Creators at the higher end of your criteria see the event first, then it opens to the rest of your range.
+                  </Text>
+                  <View style={[styles.platformRow, { marginTop: 10 }]}>
+                    {([['list', 'A code for each creator'], ['shared', 'One code for everyone']] as const).map(([val, label]) => (
+                      <TouchableOpacity key={val} style={[styles.platformChip, codeMode === val && styles.chipSelected]} onPress={() => setCodeMode(val)}>
+                        <Text style={[styles.chipText, { color: C.ink }, codeMode === val && styles.chipTextSelected]}>{label}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                  {codeMode === 'list' ? (
+                    <>
+                      <Text style={[styles.label, { marginTop: 16 }]}>Please add your codes (one per line) <Text style={styles.req}>*</Text></Text>
+                      <TextInput style={[styles.input, styles.multiline]} value={codeList} onChangeText={setCodeList}
+                        placeholder={'LC-A1B2\nLC-C3D4'} placeholderTextColor={C.muted2} autoCapitalize="characters" autoCorrect={false} multiline />
+                      <Text style={[styles.hint, { marginTop: -12 }]}>
+                        Each code is for {ticketsPer} {ticketsPer === 1 ? 'ticket' : 'tickets'}. {parsedCodes.length} {parsedCodes.length === 1 ? 'code' : 'codes'} = {parsedCodes.length} {parsedCodes.length === 1 ? 'creator' : 'creators'}.
+                      </Text>
+                    </>
+                  ) : (
+                    <>
+                      <Text style={[styles.label, { marginTop: 16 }]}>Your code <Text style={styles.req}>*</Text></Text>
+                      <TextInput style={styles.input} value={sharedCode} onChangeText={setSharedCode} placeholder="e.g. LOCALCURRENT"
+                        placeholderTextColor={C.muted2} autoCapitalize="characters" autoCorrect={false} />
+                      <Text style={[styles.hint, { marginTop: -12 }]}>The code is for {ticketsPer} {ticketsPer === 1 ? 'ticket' : 'tickets'}.</Text>
+                      <Text style={[styles.label, { marginTop: 12 }]}>How many creators can use it?</Text>
+                      <View style={styles.stepper}>
+                        <Text style={styles.stepperValue}>{sharedCount}</Text>
+                        <Text style={styles.stepperUnit}>creators</Text>
+                        <TouchableOpacity style={[styles.stepperBtn, sharedCount <= 1 && { opacity: 0.4 }]} disabled={sharedCount <= 1}
+                          onPress={() => setSharedCount(n => Math.max(1, n - 1))}><Text style={styles.stepperBtnText}>−</Text></TouchableOpacity>
+                        <TouchableOpacity style={[styles.stepperBtn, sharedCount >= MAX_CREATORS && { opacity: 0.4 }]} disabled={sharedCount >= MAX_CREATORS}
+                          onPress={() => setSharedCount(n => Math.min(MAX_CREATORS, n + 1))}><Text style={styles.stepperBtnText}>+</Text></TouchableOpacity>
+                      </View>
+                    </>
+                  )}
+                </>
+              )}
+
+              {approvalMode === 'manual' && (
+                <>
+                  <Text style={[styles.label, styles.labelGap]}>What should the deadline be for creators to say they're interested? <Text style={styles.req}>*</Text></Text>
+                  <DatePicker value={deadline} onChange={setDeadline} minDate={new Date(Date.now() + 86_400_000)} />
+                  {deadline && <Text style={[styles.hint, { marginTop: 8 }]}>Closes {fmtDay(deadline)} at 11:59 PM.</Text>}
+                  <Text style={[styles.hint, { marginTop: 8 }]}>
+                    You'll then have 48 hours to review the list. You'll choose how many creators and how to send their tickets then.
                   </Text>
                 </>
               )}
-              </>)}
-              </>)}
-
-              {approvalMode === 'manual' && (
-                <Text style={[styles.hint, { marginTop: 22 }]}>
-                  You'll see every invite request and choose who to invite. When you invite someone, you pick how they get tickets: a promo code, the guest list, or by email.
-                </Text>
-              )}
             </>
           )}
 
-          {/* ── STEP 3 ── */}
-          {step === 3 && (
+          {/* ── STEP 4: review ── */}
+          {step === 4 && (
             <>
-              <TouchableOpacity
-                style={[styles.commitmentBox, agreedToHonor && styles.commitmentBoxChecked]}
-                onPress={() => setAgreedToHonor(v => !v)}
-                activeOpacity={0.8}
-              >
-                <View style={[styles.checkbox, agreedToHonor && styles.checkboxChecked]}>
-                  {agreedToHonor && <Text style={styles.checkmark}>✓</Text>}
-                </View>
-                <Text style={styles.commitmentText}>
-                  By publishing this current, I commit to honoring it as described. Failure to do so may result in suspension or removal from Local Current.
-                </Text>
-              </TouchableOpacity>
+              {reviewRow(<><B>{title.trim()}</B>: {sortedDates.map(fmtDate).join(', ')}</>, 1)}
+              {reviewRow(<>Each creator gets <B>{ticketsPer} {ticketsPer === 1 ? 'ticket' : 'tickets'}</B>. Creators pay for: <B>{hasCosts ? costs.trim() : 'nothing'}</B>.</>, 1)}
+              {reviewRow(<>Creators with <B>{minFollowing === 0 ? 'any size following' : `${minFollowersLabel(minFollowing)} followers`}</B>
+                {minViews ? <> and <B>{kLabel(minViews)}+ median views</B></> : null}, posting on <B>{platformText}</B>.</>, 2)}
+              {reviewRow(approvalMode === 'instant'
+                ? <><B>We'll handle it:</B> {creatorCount} {creatorCount === 1 ? 'creator' : 'creators'} can claim right away with {codeMode === 'shared' ? <>your code <B>{sharedCode.trim()}</B></> : 'your codes'}.</>
+                : <><B>You'll pick:</B> interest closes {deadline ? fmtDay(deadline) : ''}, and you pick by {reviewBy ? fmtDay(reviewBy) : ''}.</>, 3)}
 
-              <TouchableOpacity
-                style={[styles.button, loading && styles.buttonDisabled]}
-                onPress={handleCreate}
-                disabled={loading}
-              >
+              <View style={[styles.costBox, { marginTop: 16 }]}>
+                <Text style={styles.costLine}>
+                  {approvalMode === 'instant'
+                    ? `Estimated cost: $${(creatorCount ?? 0) * PRICE_PER_VIDEO} (${creatorCount} ${creatorCount === 1 ? 'video' : 'videos'} × $${PRICE_PER_VIDEO})`
+                    : `Estimated cost: $${PRICE_PER_VIDEO} per creator you choose`}
+                </Text>
+                <Text style={styles.costNote}>Your first video is free.</Text>
+              </View>
+
+              <Text style={[styles.label, styles.labelGap]}>Here's what happens next</Text>
+              {nextSteps.map((t, i) => (
+                <View key={i} style={styles.nextRow}>
+                  <Text style={styles.nextNum}>{i + 1}</Text>
+                  <Text style={styles.nextText}>{t}</Text>
+                </View>
+              ))}
+              <View style={styles.nextRow}>
+                <Icon name="ticket" size={14} color={C.accent} />
+                <Text style={styles.nextText}>
+                  Billing: your first video is free, then ${PRICE_PER_VIDEO} per video once it's live, billed monthly to your card. You can request a refund on any video in Settings, then Billing.
+                </Text>
+              </View>
+
+              <TouchableOpacity style={[styles.button, loading && styles.buttonDisabled]} onPress={handleCreate} disabled={loading}>
                 <Icon name="sparkles" size={18} color="#fff" />
-                <Text style={styles.buttonText}>{loading ? 'Publishing…' : 'Publish your current!'}</Text>
+                <Text style={styles.buttonText}>{loading ? 'Publishing...' : 'Publish'}</Text>
               </TouchableOpacity>
             </>
           )}
 
-          {step < 3 && (
+          {step < 4 && (
             <TouchableOpacity style={styles.button} onPress={handleNext}>
-              <Text style={styles.buttonText}>{step === 2 ? 'Continue' : 'Next'}</Text>
-              {step !== 2 && <Icon name="arrow" size={16} color="#fff" />}
+              <Text style={styles.buttonText}>{backToReview ? 'Back to review' : 'Next'}</Text>
+              <Icon name="arrow" size={16} color="#fff" />
             </TouchableOpacity>
           )}
 
           <View style={{ height: 40 }} />
         </ScrollView>
       </KeyboardAvoidingView>
-
-      <InfoModal
-        visible={!!infoModal}
-        title={infoModal?.title ?? ''}
-        body={infoModal?.body ?? ''}
-        onClose={() => setInfoModal(null)}
-      />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: C.paper },
+  dateRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 13, borderRadius: R.md, borderWidth: 1.5, borderColor: C.line2, backgroundColor: C.card, marginBottom: 8 },
+  dateRowText: { fontFamily: F.bodySemi, fontSize: 15, color: C.ink },
+  pickRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  pickScale: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: -6, transform: [{ scale: 0.82 }], transformOrigin: 'left center' },
+  dateEditor: { padding: 12, borderRadius: R.md, borderWidth: 1.5, borderColor: C.line2, backgroundColor: C.card, marginBottom: 8 },
+  smallBtn: { backgroundColor: C.accent, borderRadius: R.btn, paddingVertical: 8, paddingHorizontal: 16 },
+  smallBtnText: { fontFamily: F.bodySemi, color: '#fff', fontSize: 14 },
+  editLink: { fontFamily: F.bodySemi, fontSize: 14, color: C.accent },
+  reviewRow: { flexDirection: 'row', gap: 12, alignItems: 'flex-start', paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: C.line },
+  reviewText: { flex: 1, fontFamily: F.body, fontSize: 14.5, color: C.inkSoft, lineHeight: 21 },
+  nextRow: { flexDirection: 'row', gap: 10, alignItems: 'flex-start', marginBottom: 10 },
+  nextNum: { fontFamily: F.mono, fontSize: 13, color: C.accent, width: 14 },
+  nextText: { flex: 1, fontFamily: F.body, fontSize: 13.5, color: C.inkSoft, lineHeight: 19 },
   modeCol: { gap: 10, marginBottom: 4 },
   modeCard: { flexDirection: 'row', gap: 12, padding: 14, borderRadius: R.md, borderWidth: 1.5, borderColor: C.line2, backgroundColor: C.card },
   modeCardOn: { borderColor: C.accent, backgroundColor: C.accentTint },
@@ -629,6 +632,9 @@ const styles = StyleSheet.create({
   tipsBtn: { backgroundColor: C.accentTint, borderRadius: R.pill, paddingHorizontal: 10, paddingVertical: 3, borderWidth: 1, borderColor: C.accentSoft },
   tipsBtnText: { fontFamily: F.bodySemi, fontSize: 11, color: C.accent },
   hint: { fontFamily: F.body, fontSize: 12, color: C.muted2, marginBottom: 8 },
+  costBox: { marginTop: 10, padding: 12, borderRadius: R.md, backgroundColor: C.accentTint },
+  costLine: { fontFamily: F.bodySemi, fontSize: 14, color: C.ink },
+  costNote: { fontFamily: F.body, fontSize: 12, color: C.inkSoft, marginTop: 2 },
   req: { color: C.accent },
   labelGap: { marginTop: 22 },
   platformLink: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: -6 },

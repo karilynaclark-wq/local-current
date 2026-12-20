@@ -330,6 +330,7 @@ export default function CreatorProfileScreen() {
 
           <CreatorInsights
             isOwn
+            creatorId={(creator as any)?.id}
             counts={connections
               .filter(c => c.connection_type === 'oauth')
               .sort((a, b) => (a.platform === 'tiktok' ? -1 : 1) - (b.platform === 'tiktok' ? -1 : 1))

@@ -58,7 +58,7 @@ export default function MyRedemptionsScreen() {
     if (!creator) { setRefreshing(false); setLoading(false); return; }
     const { data } = await supabase
       .from('redemptions')
-      .select('id, status, circuit:circuits(*, business:businesses(*)), posts(id)')
+      .select('id, status, event_at, circuit:circuits(*, business:businesses(*)), posts(id)')
       .eq('creator_id', creator.id)
       .order('claimed_at', { ascending: false });
     setRedemptions(data ?? []);
@@ -110,10 +110,10 @@ export default function MyRedemptionsScreen() {
                 <Text style={[styles.cardTitle, { flex: 1, marginRight: 10 }]} numberOfLines={2}>{circuit?.title}</Text>
                 <StatusChip status={chip} />
               </View>
-{!!eventDateLabel(circuit) && (
+{!!eventDateLabel((r as any).event_at ? { event_at: (r as any).event_at } : circuit) && (
                 <View style={styles.locRow}>
                   <Icon name="calendar" size={13} color={C.accent} />
-                  <Text style={[styles.locText, { color: C.ink }]}>{eventDateLabel(circuit)}</Text>
+                  <Text style={[styles.locText, { color: C.ink }]}>{eventDateLabel((r as any).event_at ? { event_at: (r as any).event_at } : circuit)}</Text>
                 </View>
               )}
               {!!circuit?.description && (

@@ -8,6 +8,7 @@
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { addInstagramViews } from '../_shared/igViews.ts';
 import { syncCreatorFromVerified } from '../_shared/creatorSync.ts';
 import { refreshCreatorSummary } from '../_shared/refreshSummary.ts';
 import { importTaggedPosts, normalizeInstagram } from '../_shared/postImport.ts';
@@ -26,7 +27,8 @@ async function fetchInstagramData(accessToken: string) {
 
   let posts: unknown[] = [];
   try {
-    posts = (await (await fetch(`${IG_GRAPH}/me/media?fields=${MEDIA_FIELDS}&limit=20&access_token=${encodeURIComponent(accessToken)}`)).json())?.data ?? [];
+    posts = (await (await fetch(`${IG_GRAPH}/me/media?fields=${MEDIA_FIELDS}&limit=30&access_token=${encodeURIComponent(accessToken)}`)).json())?.data ?? [];
+    posts = await addInstagramViews(posts as any[], accessToken);
   } catch (_) { /* best-effort */ }
 
   return {

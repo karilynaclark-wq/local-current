@@ -68,7 +68,7 @@ async function creatorSignup(db: SupabaseClient, id: string) {
         body: hi(`Welcome, ${esc(r.first)}. You're in.`) +
           p('Chicago businesses give creators like you free tickets to their events. All they ask for is an honest video. Here\'s how it works:') +
           ol([
-            ['Claim or ask.', 'Some events you claim instantly and get a code. On others, request an invite and the business chooses who to invite.'],
+            ['Claim or ask.', 'Some events you claim instantly and get a code. On others, you say you\'re interested and the business picks who gets tickets.'],
             ['Grab your tickets.', 'Use your code, get added to the guest list, or get them by email, then confirm in the app.'],
             ['Go.', 'Bring your friends (if your tickets include them) and have fun.'],
             ['Post.', 'Within 48 hours, share an honest video on TikTok or Instagram, tag the business, and add #localcurrentapp.'],
@@ -100,7 +100,7 @@ async function businessSignup(db: SupabaseClient, id: string) {
           p('Here\'s how it works:') +
           ol([
             ['Post an event.', 'Add your event link and how many free tickets each creator gets.'],
-            ['Creators claim, or request an invite.', 'Let verified Chicago creators claim instantly with your promo code, or review invite requests and choose who to invite.'],
+            ['Creators claim, or you pick.', 'Let verified Chicago creators claim instantly with your codes, or see who\'s interested and pick who gets tickets.'],
             ['They post.', 'Each one shares an honest video on TikTok or Instagram within 48 hours.'],
             ['Track performance in the app, automatically.', 'See how many people saw and engaged with each video.'],
           ]) +
@@ -133,7 +133,7 @@ async function currentPosted(db: SupabaseClient, id: string) {
     tag: 'Live', preview: "Here's what happens next.",
     body: hi(`${esc(ci.title)} is live${manual ? '!' : '.'}`) +
       (manual ? '' : p(`Hi ${esc(r.first)}, here's what to expect:`)) +
-      (manual ? p("We'll notify you when creators request an invite.") : ul([
+      (manual ? p("We'll notify you when creators say they're interested.") : ul([
         top > min ? `<strong>Today:</strong> creators with the biggest followings (${compact(top)}+) see it first.` : '<strong>Today:</strong> every eligible creator can see it.',
         ...(top > min ? [`<strong>Every 24 hours:</strong> it opens to the next group, down to your minimum (${compact(min)}).`] : []),
         '<strong>As creators claim:</strong> we\'ll email you who\'s coming.',
@@ -267,13 +267,13 @@ const fmtWhen = (d: Date) => d.toLocaleString('en-US', { weekday: 'short', month
 
 async function approved(db: SupabaseClient, id: string) {
   const { data: red } = await db.from('redemptions')
-    .select('id, creator_id, circuit_id, code, delivery_method, going_on, responded_at').eq('id', id).single();
+    .select('id, creator_id, circuit_id, code, delivery_method, going_on, responded_at, event_at').eq('id', id).single();
   if (!red?.delivery_method || !(await once(db, `ap:${id}`))) return;
   const [ci, c] = await Promise.all([circuitInfo(db, red.circuit_id), creatorInfo(db, red.creator_id)]);
   if (!ci || !c) return;
   const bizName = ci.business?.business_name ?? 'The business';
   const n = tickets(ci);
-  const by = fmtWhen(confirmBy(red.responded_at ?? new Date().toISOString(), ci.event_at, red.going_on));
+  const by = fmtWhen(confirmBy(red.responded_at ?? new Date().toISOString(), red.event_at ?? ci.event_at, red.going_on));
   const r = await recipient(db, c.profile_id);
 
   const how =
@@ -298,7 +298,7 @@ async function approved(db: SupabaseClient, id: string) {
         p('<strong>For your post</strong>') +
         ul([
           'Post within 48 hours of the event.',
-          "Add <strong>#localcurrentapp</strong> to your caption on your connected account. That's how we find your video.",
+          "Add <strong>#localcurrentapp</strong> to your caption, then submit your video's link in the app.",
         ]),
     }));
   }
@@ -369,8 +369,8 @@ async function manualHourly(db: SupabaseClient): Promise<number> {
   for (const list of Object.values(byCircuit)) {
     const ci = list[0].circuit;
     const n = list.length;
-    await pushTo(db, ci.business.profile_id, `${n} new invite request${n === 1 ? '' : 's'}`,
-      `Creators want to go to ${ci.title}. Tap to invite or decline.`, { url: `localcurrent://manage/${ci.id}` });
+    await pushTo(db, ci.business.profile_id, `${n} new interested creator${n === 1 ? '' : 's'}`,
+      `Creators want to go to ${ci.title}. Tap to pick who gets tickets.`, { url: `localcurrent://manage/${ci.id}` });
     sent++;
   }
 
@@ -393,7 +393,7 @@ async function manualHourly(db: SupabaseClient): Promise<number> {
         body: hi(`Time to send invites, ${esc(r.first)}.`) +
           p(`The deadline for ${b(ci.title)} has passed and ${b(count)} creator${count === 1 ? ' is' : 's are'} waiting to hear back.`) +
           p('Invite the ones you want and choose how they get tickets: a code, the guest list, or email.') +
-          btn('Review invite requests', appLink(`manage/${ci.id}`)),
+          btn('See interested creators', appLink(`manage/${ci.id}`)),
         footer: await prefsFooter("You're getting this because you have a live event.", ci.business.profile_id),
       }));
     }
@@ -417,10 +417,10 @@ async function manualHourly(db: SupabaseClient): Promise<number> {
 
   // 3) Approved but no "Got it!" → reminder at 48h, release at 72h
   const { data: pending } = await db.from('redemptions')
-    .select('id, responded_at, going_on, delivery_method, creator_id, circuit_id, circuit:circuits(id, title, event_at, business:businesses(profile_id))')
+    .select('id, responded_at, going_on, event_at, delivery_method, creator_id, circuit_id, circuit:circuits(id, title, event_at, business:businesses(profile_id))')
     .eq('status', 'approved').not('delivery_method', 'is', null).is('confirmed_at', null);
   for (const r of (pending ?? []) as any[]) {
-    const due = confirmBy(r.responded_at, r.circuit.event_at, r.going_on).getTime();
+    const due = confirmBy(r.responded_at, r.event_at ?? r.circuit.event_at, r.going_on).getTime();
     const left = (due - now) / H;
     const { data: c } = await db.from('creators').select('profile_id, tiktok_handle, instagram_handle').eq('id', r.creator_id).single();
     if (!c) continue;
@@ -442,12 +442,13 @@ async function manualHourly(db: SupabaseClient): Promise<number> {
 
   // 4) Not picked → close when the event starts (or 7 days after the deadline if no date)
   const { data: open } = await db.from('redemptions')
-    .select('id, creator_id, circuit:circuits(id, title, event_at, request_deadline, approval_mode)')
+    .select('id, creator_id, event_at, circuit:circuits(id, title, event_at, request_deadline, approval_mode)')
     .eq('status', 'requested');
   for (const r of (open ?? []) as any[]) {
     const ci = r.circuit;
     if (ci?.approval_mode !== 'manual') continue;
-    const closeAt = ci.event_at ? new Date(ci.event_at).getTime()
+    const startAt = r.event_at ?? ci.event_at;
+    const closeAt = startAt ? new Date(startAt).getTime()
       : ci.request_deadline ? new Date(ci.request_deadline).getTime() + 7 * 86_400_000 : null;
     if (!closeAt || closeAt > now) continue;
     await db.from('redemptions').update({ status: 'declined', responded_at: new Date().toISOString() }).eq('id', r.id);
@@ -548,7 +549,7 @@ async function sendTest(to: string) {
     body: hi("Welcome, Kari. You're in.") +
       p("Chicago businesses give creators like you free tickets to their events. All they ask for is an honest video. Here's how it works:") +
       ol([
-        ['Claim or ask.', 'Some events you claim instantly and get a code. On others, request an invite and the business chooses who to invite.'],
+        ['Claim or ask.', 'Some events you claim instantly and get a code. On others, you say you\'re interested and the business picks who gets tickets.'],
         ['Grab your tickets.', 'Use your code, get added to the guest list, or get them by email, then confirm in the app.'],
         ['Go.', 'Bring your friends (if your tickets include them) and have fun.'],
         ['Post.', 'Within 48 hours, share an honest video on TikTok or Instagram, tag the business, and add #localcurrentapp.'],

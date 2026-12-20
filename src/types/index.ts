@@ -54,8 +54,11 @@ export interface Circuit {
   max_redemptions: number | null;
   guest_count: number | null;
   min_followers?: number | null;
-  required_platform?: 'tiktok' | 'instagram' | 'either' | null;
+  required_platform?: 'tiktok' | 'instagram' | 'either' | 'both' | null;
   event_at?: string | null;
+  event_dates?: string[] | null;
+  creator_costs?: string | null;
+  min_median_views?: number | null;
   code_mode?: 'shared' | 'list' | null;
   approval_mode?: 'instant' | 'manual';
   request_deadline?: string | null;
@@ -69,12 +72,21 @@ export interface Circuit {
   business?: Business;
 }
 
-/** "Sat, Nov 8 · 7:30 PM" for a current's event, or null if it has no date. */
-export function eventDateLabel(c?: { event_at?: string | null } | null): string | null {
-  if (!c?.event_at) return null;
-  const d = new Date(c.event_at);
+/**
+ * "Sat, Nov 8 · 7:30 PM" for a current's event, or null if it has no date.
+ * Multi-date events show the next upcoming date plus "+N more"; a redemption's
+ * own picked date (event_at on the row passed in) wins when given.
+ */
+export function eventDateLabel(c?: { event_at?: string | null; event_dates?: string[] | null } | null): string | null {
+  if (!c) return null;
+  const all = c.event_dates?.length ? c.event_dates : c.event_at ? [c.event_at] : [];
+  if (!all.length) return null;
+  const upcoming = all.filter(x => new Date(x).getTime() > Date.now());
+  const first = upcoming[0] ?? all[all.length - 1];
+  const d = new Date(first);
+  const more = upcoming.length > 1 ? `  +${upcoming.length - 1} more` : '';
   return d.toLocaleDateString('en-US', { timeZone: 'America/Chicago', weekday: 'short', month: 'short', day: 'numeric' }) +
-    ' · ' + d.toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' });
+    ' · ' + d.toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' }) + more;
 }
 
 export type RedemptionStatus =

@@ -4,6 +4,7 @@ import {
   ScrollView, Linking, Alert, Modal, ActivityIndicator, TextInput,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
+import * as WebBrowser from 'expo-web-browser';
 import { supabase } from '../../lib/supabase';
 import { signOut } from '../../lib/auth';
 import { C, F, R, S } from '../../theme';
@@ -88,6 +89,7 @@ export default function SettingsScreen() {
     {
       items: [
         { iconName: 'person', label: 'Edit Profile', chevron: true, onPress: () => navigation.navigate('EditProfile') },
+        ...(role === 'business' ? [{ iconName: 'ticket', label: 'Billing', sublabel: 'Card on file and invoices', chevron: true, onPress: () => navigation.navigate('Billing') }] : []),
         { iconName: 'gear', label: resettingPassword ? 'Sending…' : 'Reset Password', sublabel: "We'll email you a reset link", onPress: handleResetPassword },
         { iconName: 'clipboard', label: 'Report a problem', sublabel: "Tell us what went wrong", chevron: true, onPress: () => setShowReport(true) },
         { iconName: 'bell', label: 'Send Feedback', sublabel: 'hello@localcurrentapp.com', chevron: true, onPress: sendFeedback },
@@ -95,8 +97,8 @@ export default function SettingsScreen() {
     },
     {
       items: [
-        { iconName: 'clipboard', label: 'Privacy Policy', chevron: true, onPress: () => Linking.openURL('https://localcurrentapp.com/privacy') },
-        { iconName: 'clipboard', label: 'Terms of Use', chevron: true, onPress: () => Linking.openURL('https://localcurrentapp.com/terms') },
+        { iconName: 'clipboard', label: 'Privacy Policy', chevron: true, onPress: () => WebBrowser.openBrowserAsync('https://localcurrentapp.com/privacy').catch(() => {}) },
+        { iconName: 'clipboard', label: 'Terms of Use', chevron: true, onPress: () => WebBrowser.openBrowserAsync('https://localcurrentapp.com/terms').catch(() => {}) },
       ],
     },
     {

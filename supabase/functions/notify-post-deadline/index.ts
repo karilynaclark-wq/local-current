@@ -88,7 +88,7 @@ serve(async (req) => {
           body: JSON.stringify([{
             to: token,
             title: "Don't forget to post! ⏰",
-            body: `You have 36 hours to post your content for "${title}". Missing the deadline puts your account at risk.${tagReminder}`,
+            body: `You have 36 hours to post your video for "${title}" and submit the link in the app. Missing the deadline puts your account at risk.${tagReminder}`,
             sound: 'default',
           }]),
         });

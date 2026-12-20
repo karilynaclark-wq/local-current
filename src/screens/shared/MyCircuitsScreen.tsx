@@ -170,7 +170,7 @@ export default function MyCircuitsScreen() {
           <StatusChip status={status}/>
         </View>
         <View style={styles.cardRow}>
-          <Text style={[styles.linkText, { flex: 1, color: C.muted }]}>{eventDateLabel(item.circuit) ?? ''}</Text>
+          <Text style={[styles.linkText, { flex: 1, color: C.muted }]}>{eventDateLabel(item.event_at ? { event_at: item.event_at } : item.circuit) ?? ''}</Text>
           <View style={styles.linkRow}>
             <Text style={styles.linkText}>View details</Text>
             <Icon name="arrow" size={14} color={C.accent}/>

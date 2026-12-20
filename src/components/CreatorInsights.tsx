@@ -1,7 +1,8 @@
 // Creator profile stats: verified follower pills plus a "local" pill from the
 // AI summary of recent posts (creators.ai_summary, written by summarize-creator).
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { supabase } from '../lib/supabase';
 import { View, Text, StyleSheet, TouchableOpacity, Linking, Modal } from 'react-native';
 import { C, F, R } from '../theme';
 import { Icon, SocialIcon } from './Icon';
@@ -33,7 +34,11 @@ export function compactCount(n: number): string {
   return String(n);
 }
 
-export default function CreatorInsights({ counts, summary, isOwn = false }: {
+// Fewer videos than this in the window and a median isn't meaningful.
+const MIN_VIDEOS = 3;
+
+export default function CreatorInsights({ counts, summary, isOwn = false, creatorId }: {
+  creatorId?: string | null;
   counts: FollowerCount[];
   summary?: AiSummary | null;
   isOwn?: boolean;
@@ -43,41 +48,85 @@ export default function CreatorInsights({ counts, summary, isOwn = false }: {
   // Only ever positive: shown when ≥50% of placeable posts are Chicago. Otherwise
   // (under 50%, too few posts, or only the bio says Chicago) we can't verify: show nothing.
   const postsLocal = share != null && placed >= MIN_PLACED_POSTS && share >= LOCAL_THRESHOLD;
-  const bioLocal = summary?.bio_location === 'chicago';
   const showLocal = postsLocal;
   const pct = postsLocal ? Math.round(share! * 100) : 0;
   const [showWhy, setShowWhy] = useState(false);
+  const [medians, setMedians] = useState<Record<string, { median: number; top: { views: number; url: string | null }[] }>>({});
+  const [showTop, setShowTop] = useState<'tiktok' | 'instagram' | null>(null);
+
+  useEffect(() => {
+    if (!creatorId) return;
+    supabase.rpc('creator_median_views', { p_creator_id: creatorId }).then(({ data }) => {
+      const m: typeof medians = {};
+      for (const r of (data ?? []) as any[]) {
+        if (r.video_count < MIN_VIDEOS) continue;
+        m[r.platform] = {
+          median: r.median_views,
+          top: (r.top_views ?? []).map((v: number, i: number) => ({ views: v, url: r.top_urls?.[i] ?? null })),
+        };
+      }
+      setMedians(m);
+    });
+  }, [creatorId]);
+  const medianRows = (['tiktok', 'instagram'] as const).filter(p => medians[p] != null);
 
   return (
     <View style={styles.wrap}>
+      {showLocal && (
+        <TouchableOpacity style={styles.local} disabled={!isOwn} onPress={() => setShowWhy(true)} activeOpacity={0.7}>
+          <Icon name="pin" size={15} color={C.muted} />
+          <Text style={styles.localText}>{`${pct}% of recent posts are about Chicago`}</Text>
+          {isOwn && <Icon name="chevron-right" size={14} color={C.muted} />}
+        </TouchableOpacity>
+      )}
+
       {counts.length > 0 && (
-        <View style={styles.pills}>
-          {counts.map(c => (
-            <TouchableOpacity
-              key={c.platform}
-              style={styles.pill}
-              disabled={!c.url}
-              onPress={() => c.url && Linking.openURL(c.url)}
-              activeOpacity={0.7}
-            >
-              <SocialIcon kind={c.platform === 'tiktok' ? 'tt' : 'ig'} size={15} color={C.ink} />
-              <Text style={styles.pillText}>{compactCount(c.count)}</Text>
-              {c.verified && <View style={styles.check}><Icon name="check" size={8} color="#fff" stroke={3} /></View>}
-            </TouchableOpacity>
-          ))}
+        <View style={styles.stats}>
+          {counts.map(c => {
+            const m = medians[c.platform];
+            return (
+              <View key={c.platform} style={styles.statRow}>
+                <TouchableOpacity style={styles.statLeft} disabled={!c.url} onPress={() => c.url && Linking.openURL(c.url)} activeOpacity={0.7}>
+                  <View style={styles.statIcon}><SocialIcon kind={c.platform === 'tiktok' ? 'tt' : 'ig'} size={20} color={C.ink} /></View>
+                  <Text style={styles.statText}><Text style={styles.statNum}>{compactCount(c.count)}</Text> followers</Text>
+                </TouchableOpacity>
+                {m ? (
+                  <TouchableOpacity style={styles.statRight} onPress={() => setShowTop(c.platform)} activeOpacity={0.7}>
+                    <Text style={styles.statText}><Text style={styles.statNum}>{compactCount(m.median)}</Text> median views</Text>
+                    <Icon name="chevron-right" size={14} color={C.muted} />
+                  </TouchableOpacity>
+                ) : <View style={styles.statRight} />}
+              </View>
+            );
+          })}
         </View>
       )}
 
-      {showLocal && (
-        <TouchableOpacity style={styles.local} disabled={!isOwn} onPress={() => setShowWhy(true)} activeOpacity={0.7}>
-          <Icon name="pin" size={13} color={C.muted} />
-          <Text style={styles.localText}>
-            <Text style={styles.localLead}>{isOwn ? "You're local: " : "They're local: "}</Text>
-            {`${pct}% of recent posts are about Chicago${bioLocal ? ' · Chicago in bio' : ''}`}
-          </Text>
-          {isOwn && <Icon name="chevron-right" size={13} color={C.muted2} />}
+      <Modal visible={!!showTop} transparent animationType="fade" onRequestClose={() => setShowTop(null)}>
+        <TouchableOpacity style={styles.overlay} activeOpacity={1} onPress={() => setShowTop(null)}>
+          <View style={styles.box} onStartShouldSetResponder={() => true}>
+            <Text style={styles.boxTitle}>Top videos · last 30 days</Text>
+            {medianRows.filter(p => p === showTop).map(p => (
+              <View key={p} style={{ gap: 6, marginTop: 4 }}>
+                <View style={styles.medianItem}>
+                  <SocialIcon kind={p === 'tiktok' ? 'tt' : 'ig'} size={14} color={C.ink} />
+                  <Text style={styles.topHead}>{p === 'tiktok' ? 'TikTok' : 'Instagram'} · median {compactCount(medians[p].median)}</Text>
+                </View>
+                {medians[p].top.map((t, i) => (
+                  <TouchableOpacity key={i} style={styles.topRow} disabled={!t.url} onPress={() => t.url && Linking.openURL(t.url)} activeOpacity={0.7}>
+                    <Text style={styles.topRank}>#{i + 1}</Text>
+                    <Text style={styles.topViews}>{compactCount(t.views)} views</Text>
+                    {t.url && <Icon name="link" size={13} color={C.accent} />}
+                  </TouchableOpacity>
+                ))}
+              </View>
+            ))}
+            <TouchableOpacity style={styles.boxBtn} onPress={() => setShowTop(null)} activeOpacity={0.85}>
+              <Text style={styles.boxBtnText}>Done</Text>
+            </TouchableOpacity>
+          </View>
         </TouchableOpacity>
-      )}
+      </Modal>
 
       <Modal visible={showWhy} transparent animationType="fade" onRequestClose={() => setShowWhy(false)}>
         <TouchableOpacity style={styles.overlay} activeOpacity={1} onPress={() => setShowWhy(false)}>
@@ -114,7 +163,14 @@ const styles = StyleSheet.create({
   boxBtn: { backgroundColor: C.accent, borderRadius: R.btn, padding: 14, alignItems: 'center', marginTop: 6, marginBottom: 4 },
   boxBtnText: { fontFamily: F.display, fontWeight: '700', fontSize: 15, color: '#fff' },
   boxLink: { fontFamily: F.bodySemi, fontSize: 13, color: C.accent, textAlign: 'center', textDecorationLine: 'underline', marginTop: -6 },
-  wrap: { alignItems: 'center', gap: 12, alignSelf: 'stretch' },
+  wrap: { alignItems: 'center', gap: 14, alignSelf: 'stretch' },
+  stats: { alignSelf: 'stretch', borderTopWidth: 1, borderTopColor: C.line, paddingTop: 8 },
+  statRow: { flexDirection: 'row', alignItems: 'center', alignSelf: 'center', paddingVertical: 10 },
+  statLeft: { width: 160, flexDirection: 'row', alignItems: 'center', gap: 14 },
+  statIcon: { width: 28, alignItems: 'center' },
+  statRight: { minWidth: 150, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  statText: { fontFamily: F.body, fontSize: 15, color: C.muted },
+  statNum: { fontFamily: F.bodyBold, color: C.ink },
   pills: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10 },
   pill: {
     flexDirection: 'row', alignItems: 'center', gap: 8,
@@ -123,10 +179,16 @@ const styles = StyleSheet.create({
   },
   pillText: { fontFamily: F.display, fontWeight: '700', fontSize: 15, color: C.ink },
   check: { width: 14, height: 14, borderRadius: 7, backgroundColor: '#5E9A55', alignItems: 'center', justifyContent: 'center' },
-  local: {
-    flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'stretch',
-    backgroundColor: C.line, borderRadius: R.pill, paddingHorizontal: 18, paddingVertical: 10,
-  },
-  localText: { flex: 1, fontFamily: F.body, fontSize: 13.5, color: C.muted, textAlign: 'center', lineHeight: 19 },
+  local: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  localText: { fontFamily: F.body, fontSize: 14.5, color: C.inkSoft },
   localLead: { fontFamily: F.bodyBold, color: C.inkSoft },
+  medians: { alignItems: 'center', gap: 4 },
+  mediansLabel: { fontFamily: F.body, fontSize: 12, color: C.muted },
+  mediansRow: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  medianItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  medianNum: { fontFamily: F.bodySemi, fontSize: 14, color: C.ink },
+  topHead: { fontFamily: F.bodyBold, fontSize: 14, color: C.ink },
+  topRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, paddingHorizontal: 12, backgroundColor: C.paper, borderRadius: R.sm },
+  topRank: { fontFamily: F.mono, fontSize: 12, color: C.muted },
+  topViews: { flex: 1, fontFamily: F.bodySemi, fontSize: 14, color: C.ink },
 } as any);

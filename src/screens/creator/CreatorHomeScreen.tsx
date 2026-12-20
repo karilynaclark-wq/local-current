@@ -10,7 +10,7 @@ import { C, F, R, S } from '../../theme';
 import { Icon } from '../../components/Icon';
 import { Logo } from '../../components/Logo';
 import { StatusChip } from '../../components/UI';
-import { isEligibleForCircuit, creatorFollowersByPlatform, creatorFollowerCounts, PlatformFollowerMap, PlatformCountMap } from '../../lib/eligibility';
+import { fetchMyMedians, PlatformMedianMap, isEligibleForCircuit, creatorFollowersByPlatform, creatorFollowerCounts, PlatformFollowerMap, PlatformCountMap } from '../../lib/eligibility';
 import { getConnections } from '../../lib/socialConnect';
 import NotificationBell from '../../components/NotificationBell';
 import RequireConnectionGate from '../../components/RequireConnectionGate';
@@ -52,6 +52,7 @@ export default function CreatorHomeScreen() {
   const [creatorNiches, setCreatorNiches] = useState<string[]>([]);
   const [creatorFollowers, setCreatorFollowers] = useState<PlatformFollowerMap>({});
   const [creatorCounts, setCreatorCounts] = useState<PlatformCountMap>({});
+  const [creatorMedians, setCreatorMedians] = useState<PlatformMedianMap>({});
   const [redemptionMap, setRedemptionMap] = useState<Record<string, { status: string; hasPost: boolean }>>({});
   const mapRef = React.useRef<Record<string, { status: string; hasPost: boolean }>>({});
   const [creatorStatus, setCreatorStatus] = useState<string | null>(null);
@@ -77,6 +78,7 @@ export default function CreatorHomeScreen() {
           setCreatorFollowers(tiers);
           const conns = await getConnections().catch(() => []);
           setCreatorCounts(creatorFollowerCounts(tiers, conns));
+          fetchMyMedians(creator.id).then(setCreatorMedians).catch(() => {});
           const { data: redemptions } = await supabase
             .from('redemptions')
             .select('circuit_id, status, posts(id)')
@@ -110,8 +112,8 @@ export default function CreatorHomeScreen() {
     }
   }
 
-  const eligibleCircuits = circuits.filter(c => isEligibleForCircuit(c, creatorFollowerRange, creatorNiches, creatorFollowers, creatorCounts));
-  const ineligibleCircuits = circuits.filter(c => !isEligibleForCircuit(c, creatorFollowerRange, creatorNiches, creatorFollowers, creatorCounts));
+  const eligibleCircuits = circuits.filter(c => isEligibleForCircuit(c, creatorFollowerRange, creatorNiches, creatorFollowers, creatorCounts, creatorMedians));
+  const ineligibleCircuits = circuits.filter(c => !isEligibleForCircuit(c, creatorFollowerRange, creatorNiches, creatorFollowers, creatorCounts, creatorMedians));
 
   const sections = [
     ...(eligibleCircuits.length > 0 ? [{ title: 'For you', data: eligibleCircuits, eligible: true }] : []),

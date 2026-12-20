@@ -20,8 +20,8 @@ function instantSteps(tickets: number): Step[] {
 }
 
 const MANUAL_STEPS: Step[] = [
-  { icon: 'film', title: 'Creators request an invite', desc: "You'll review and invite or decline.", notify: true },
-  { icon: 'check', title: 'You choose who to invite', desc: 'Invite creators anytime, even before the deadline. Choose how they get tickets: a promo code, the guest list, or email.', notify: false },
+  { icon: 'film', title: 'Creators say they\'re interested', desc: 'Eligible creators can say they\'re interested until your deadline.', notify: true },
+  { icon: 'check', title: 'You pick who gets tickets', desc: 'You have 48 hours after the deadline to pick creators. Choose how they get tickets: a code, the guest list, or email.', notify: false },
   { icon: 'bell', title: 'They accept', desc: 'Creators have up to 72 hours to accept your invite (or confirm they got tickets with your code). If they don\'t, their spot opens back up.', notify: true },
   { icon: 'sparkles', title: 'They attend and post', desc: 'An honest video within 48 hours of your event.', notify: true },
   { icon: 'eye', title: 'You track the results', desc: 'Views and engagement for every post, in one place.', notify: false },
@@ -75,7 +75,7 @@ export default function CircuitLiveScreen() {
         if (mode === 'manual' && circuit) navigation.navigate('MyCircuitsTab', { screen: 'BusinessCircuitDetail', params: { circuit } });
         else navigation.navigate('MyCircuitsTab');
       }} activeOpacity={0.9}>
-        <Text style={styles.buttonText}>{mode === 'manual' ? 'Review invite requests' : 'View my currents'}</Text>
+        <Text style={styles.buttonText}>{mode === 'manual' ? 'See interested creators' : 'View my currents'}</Text>
       </TouchableOpacity>
     </SafeAreaView>
   );

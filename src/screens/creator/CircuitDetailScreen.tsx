@@ -17,7 +17,7 @@ import DatePicker from '../../components/DatePicker';
 import { RatingModal, Stars } from '../../components/Reviews';
 import { notifyUser } from '../../lib/notifications';
 import { trackEvent } from '../../lib/analytics';
-import { isEligibleForCircuit, currentlyEligibleRanges, creatorFollowersByPlatform, eligibilityStatus, creatorFollowerCounts, minFollowersLabel, type PlatformCountMap } from '../../lib/eligibility';
+import { isEligibleForCircuit, currentlyEligibleRanges, creatorFollowersByPlatform, eligibilityStatus, creatorFollowerCounts, minFollowersLabel, type PlatformCountMap , fetchMyMedians } from '../../lib/eligibility';
 import { getConnections } from '../../lib/socialConnect';
 
 function useCountdown(target: string | null) {
@@ -128,6 +128,8 @@ export default function CircuitDetailScreen() {
   const circuit: Circuit = route.params.circuit;
   const [loading, setLoading] = useState(false);
   const [showClaimModal, setShowClaimModal] = useState(false);
+  const [myEventAt, setMyEventAt] = useState<string | null>(null); // the date this creator picked
+  const [pickedAt, setPickedAt] = useState<string | null>(null);
   const [showUnclaimModal, setShowUnclaimModal] = useState(false);
   const [showPendingModal, setShowPendingModal] = useState(false);
   const [showReport, setShowReport] = useState(false);
@@ -173,6 +175,9 @@ export default function CircuitDetailScreen() {
   const [pickDates, setPickDates] = useState<Date[]>([]);
   const [prefNote, setPrefNote] = useState('');
   const isRecurring = circuit.schedule_type === 'recurring';
+  const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('en-US', { timeZone: 'America/Chicago', weekday: 'short', month: 'short', day: 'numeric' })
+    + ' at ' + new Date(iso).toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' });
+  const futureDates = (circuit.event_dates ?? []).filter(d => new Date(d).getTime() > Date.now());
   const isManual = circuit.approval_mode === 'manual';
   // Accepting an invite depends on how tickets are delivered.
   const acceptLabel = (m: string | null) => m === 'code' ? 'I got my tickets with the code' : 'Accept invite';
@@ -206,7 +211,7 @@ export default function CircuitDetailScreen() {
         .then(({ data: creator }) => {
           if (!creator) return done();
           supabase.from('redemptions')
-            .select('id, status, checked_in_at, expires_at, problem_reported_at, access_details, code, requested_at, claimed_at, delivery_method, confirmed_at, responded_at, going_on, tickets_sent_at, creator_rating, creator_review, creator_review_anonymous')
+            .select('id, status, checked_in_at, expires_at, problem_reported_at, access_details, code, requested_at, claimed_at, delivery_method, confirmed_at, responded_at, going_on, event_at, tickets_sent_at, creator_rating, creator_review, creator_review_anonymous')
             .eq('circuit_id', circuit.id)
             .eq('creator_id', creator.id)
             .limit(1).single()
@@ -227,6 +232,7 @@ export default function CircuitDetailScreen() {
                 setDeliveryMethod(existing.delivery_method ?? null);
                 setConfirmedAt(existing.confirmed_at ?? null);
                 setGoingOn(existing.going_on ?? null);
+                setMyEventAt((existing as any).event_at ?? null);
                 setRespondedAt(existing.responded_at ?? null);
                 setTicketsSentAt(existing.tickets_sent_at ?? null);
                 supabase.from('posts').select('id', { count: 'exact', head: true }).eq('redemption_id', existing.id)
@@ -261,6 +267,7 @@ export default function CircuitDetailScreen() {
         p_circuit_id: circuit.id,
         p_dates: isRecurring ? pickDates.map(ymd) : null,
         p_note: isRecurring ? prefNote : null,
+        ...(futureDates.length ? { p_event_at: pickedAt ?? futureDates[0] } : {}),
       });
       if (error) throw error;
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -317,8 +324,10 @@ export default function CircuitDetailScreen() {
                 setCreatorNiches(niches);
                 const counts = creatorFollowerCounts(followers, await getConnections().catch(() => []));
                 setCreatorCounts(counts);
-                setEligible(isEligibleForCircuit(circuit, range, niches, followers, counts));
-                setEligStatus(eligibilityStatus(circuit, range, niches, followers, counts));
+                const medians = (circuit.min_median_views || circuit.required_platform === 'both')
+                  ? await fetchMyMedians(creator.id).catch(() => ({})) : {};
+                setEligible(isEligibleForCircuit(circuit, range, niches, followers, counts, medians));
+                setEligStatus(eligibilityStatus(circuit, range, niches, followers, counts, medians));
               });
           }
         });
@@ -345,7 +354,10 @@ export default function CircuitDetailScreen() {
       }
 
       // Server-side claim: checks spots + event date and hands out the code.
-      const { data: code, error } = await supabase.rpc('claim_current', { p_circuit_id: circuit.id });
+      const { data: code, error } = await supabase.rpc('claim_current', {
+        p_circuit_id: circuit.id,
+        ...(futureDates.length ? { p_event_at: pickedAt ?? futureDates[0] } : {}),
+      });
       if (error) throw error;
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       trackEvent('circuit_claimed', { circuit_id: circuit.id, circuit_title: circuit.title, business_id: circuit.business_id });
@@ -456,6 +468,7 @@ export default function CircuitDetailScreen() {
   else if (circuit.required_platform) {
     postOnLabel = circuit.required_platform === 'tiktok' ? 'TikTok'
       : circuit.required_platform === 'instagram' ? 'Instagram'
+      : circuit.required_platform === 'both' ? 'TikTok and IG'
       : 'TikTok or IG';
   }
 
@@ -467,7 +480,10 @@ export default function CircuitDetailScreen() {
   const eligiblePlatformLabel = qualifyingPlatforms
     .map(p => (p === 'tiktok' ? 'TikTok' : 'Instagram'))
     .join(' or ');
-  const eventAt = circuit.event_at ? new Date(circuit.event_at) : null;
+  // Events can have up to 10 dates; once a creator picks one, that date is "the" event date for them.
+  const allDates = (circuit.event_dates?.length ? circuit.event_dates : circuit.event_at ? [circuit.event_at] : []);
+  const multiDate = allDates.length > 1;
+  const eventAt = myEventAt ? new Date(myEventAt) : !multiDate && allDates[0] ? new Date(allDates[0]) : null;
   // Recurring "You pick": the date the business confirmed (9 PM local anchors the post window)
   const goingDate = goingOn ? (() => { const [y, m, d] = goingOn.split('-').map(Number); return chicagoInstant(y, m, d, 21); })() : null;
   // Same rule as the server: 72h, or 6h before the event if sooner (min 3h after approval).
@@ -494,7 +510,7 @@ export default function CircuitDetailScreen() {
   const addrParts = (circuit.business?.address ?? '').split(',').map(x => x.trim()).filter(Boolean);
   const neighborhood = addrParts.length >= 3 ? addrParts[addrParts.length - 2] : null;
   const isExpired = (circuit.expires_at ? new Date(circuit.expires_at) < new Date() : false)
-    || (eventAt ? eventAt < new Date() : false);
+    || (circuit.event_at ? new Date(circuit.event_at) < new Date() : false);
   const daysUntilExpiry = circuit.expires_at
     ? Math.ceil((new Date(circuit.expires_at).getTime() - Date.now()) / (1000 * 60 * 60 * 24))
     : null;
@@ -573,6 +589,16 @@ export default function CircuitDetailScreen() {
           </View>
         )}
 
+        {!eventAt && multiDate && (
+          <View style={{ marginBottom: 12 }}>
+            <Text style={styles.whenDay}>{allDates.length} dates</Text>
+            {allDates.map(d => (
+              <Text key={d} style={[styles.whenTime, new Date(d).getTime() < Date.now() && { opacity: 0.4 }]}>{fmtDate(d)}</Text>
+            ))}
+            <Text style={[styles.perkPillSub, { marginTop: 4 }]}>You'll pick one when you {isManual ? 'ask for tickets' : 'claim'}.</Text>
+          </View>
+        )}
+
         {circuit.description ? <Text style={styles.leadDesc}>{circuit.description}</Text> : null}
 
         {(!hasClaimed || isClosedRequest) && (
@@ -586,6 +612,9 @@ export default function CircuitDetailScreen() {
                 </Text>
                 <Text style={styles.perkPillSub}>
                   {ticketCount > 1 ? `Bring ${ticketCount === 2 ? 'a friend' : `${ticketCount - 1} friends`}, post an honest video after.` : 'Post an honest video after.'}
+                </Text>
+                <Text style={styles.perkPillSub}>
+                  {circuit.creator_costs ? `You pay for: ${circuit.creator_costs}` : 'Nothing to pay.'}
                 </Text>
               </View>
             </View>
@@ -627,6 +656,7 @@ export default function CircuitDetailScreen() {
                 )}
                 {[
                   effectiveMin != null ? `${minFollowersLabel(effectiveMin)} followers` : null,
+                  circuit.min_median_views ? `${circuit.min_median_views >= 1000 ? `${circuit.min_median_views / 1000}K` : circuit.min_median_views}+ median views` : null,
                   postOnLabel ? `Post on ${postOnLabel}` : null,
                   circuit.max_redemptions != null ? `Only ${circuit.max_redemptions} creators get in` : null,
                   isManual && isRecurring ? 'Multiple dates' : null,
@@ -640,7 +670,7 @@ export default function CircuitDetailScreen() {
         {/* ── Requested: waiting on the business ── */}
         {isRequested && (
           <View style={styles.stateBox}>
-            <Text style={styles.stateTitle}>{isManual ? 'Invite requested' : 'Request sent 🙌'}</Text>
+            <Text style={styles.stateTitle}>{isManual ? 'You\'re on the list' : 'Request sent 🙌'}</Text>
             {isManual ? (
               <Text style={styles.stepText}>
                 {circuit.business?.business_name ?? 'The business'} will send invites
@@ -737,7 +767,7 @@ export default function CircuitDetailScreen() {
             ) : (
               <Text style={[styles.stepNote, { color: C.ok }]}>You accepted. See you there!</Text>
             )}
-            <Text style={styles.stepText}>After the event, post within 48 hours with #localcurrentapp in your caption.</Text>
+            <Text style={styles.stepText}>After the event, post within 48 hours with #localcurrentapp in your caption, then submit the link here.</Text>
           </View>
         )}
 
@@ -797,7 +827,7 @@ export default function CircuitDetailScreen() {
             <View style={styles.stepRow}>
               <View style={styles.stepBullet}><Text style={styles.stepBulletText}>4</Text></View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.stepText}>Post your video within 48 hours and add #localcurrentapp to the caption.</Text>
+                <Text style={styles.stepText}>Post your video within 48 hours with #localcurrentapp in the caption, then submit the link here.</Text>
               </View>
             </View>
           </View>
@@ -824,7 +854,7 @@ export default function CircuitDetailScreen() {
             <View style={styles.bookedRow}>
               <Icon name="film" size={18} color={C.accent} />
               <Text style={[styles.stepText, { flex: 1 }]}>
-                After the event, post your video within 48 hours. Make sure to use <Text style={{ fontFamily: F.bodySemi }}>#localcurrentapp</Text>.
+                After the event, post your video within 48 hours with <Text style={{ fontFamily: F.bodySemi }}>#localcurrentapp</Text>, then submit the link here.
               </Text>
             </View>
             <View style={styles.bookedRow}>
@@ -966,13 +996,12 @@ export default function CircuitDetailScreen() {
             <Text style={styles.buttonText}>I got my tickets</Text>
           </TouchableOpacity>
         ) : hasClaimed && (redemptionStatus === 'checked_in' || (redemptionStatus === 'completed' && !hasPost)) ? (
-          <View style={styles.ineligibleNote}>
-            <Text style={styles.ineligibleText}>Post with #localcurrentapp</Text>
-            <Text style={styles.ineligibleSub}>
-              Add #localcurrentapp to your caption on your connected TikTok or Instagram. We'll find your video
-              and add it here automatically, usually within a day.
-            </Text>
-          </View>
+          <TouchableOpacity
+            style={styles.button}
+            onPress={() => navigation.navigate('SubmitPost', { redemption: { id: redemptionId, circuit } })}
+          >
+            <Text style={styles.buttonText}>Submit your video</Text>
+          </TouchableOpacity>
         ) : hasClaimed && !isClosedRequest ? null
         : isClosedRequest && (!canRequestAgain || (isManual && redemptionStatus === 'expired')) ? null // declined / released
         : isManual && circuit.request_deadline && new Date(circuit.request_deadline) < new Date() ? (
@@ -1006,7 +1035,7 @@ export default function CircuitDetailScreen() {
             onPress={() => creatorStatus === 'pending' ? setShowPendingModal(true) : (isManual && isRecurring ? setShowDates(true) : setShowClaimModal(true))}
             disabled={loading}
           >
-            <Text style={styles.buttonText}>{isManual ? 'Request an invite' : 'Claim tickets'}</Text>
+            <Text style={styles.buttonText}>{isManual ? "I'm interested" : 'Claim tickets'}</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -1077,7 +1106,7 @@ export default function CircuitDetailScreen() {
                 If you're invited, you'll get {ticketsLabel} and have up to 72 hours to accept. Post within 48 hours of going.
               </Text>
               <TouchableOpacity style={[styles.button, (loading || !pickDates.length) && styles.buttonDisabled]} onPress={handleRequest} disabled={loading || !pickDates.length}>
-                <Text style={styles.buttonText}>{loading ? 'Sending…' : 'Request an invite'}</Text>
+                <Text style={styles.buttonText}>{loading ? 'Sending…' : "I'm interested"}</Text>
               </TouchableOpacity>
               <TouchableOpacity style={styles.modalCancel} onPress={() => setShowDates(false)}>
                 <Text style={styles.modalCancelText}>Never mind</Text>
@@ -1091,7 +1120,23 @@ export default function CircuitDetailScreen() {
       <Modal visible={showClaimModal} transparent animationType="fade" onRequestClose={() => setShowClaimModal(false)}>
         <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setShowClaimModal(false)}>
           <View style={styles.modalBox} onStartShouldSetResponder={() => true}>
-            <Text style={styles.modalTitle}>{isManual ? 'Request an invite?' : 'Claim your tickets?'}</Text>
+            <Text style={styles.modalTitle}>{isManual ? 'Say you\'re interested?' : 'Claim your tickets?'}</Text>
+
+            {futureDates.length > 1 && (
+              <View style={{ marginBottom: 12 }}>
+                <Text style={[styles.claimRowText, { marginBottom: 6 }]}>Which date are you going?</Text>
+                {futureDates.map(d => {
+                  const on = pickedAt === d;
+                  return (
+                    <TouchableOpacity key={d} onPress={() => setPickedAt(d)}
+                      style={{ paddingVertical: 10, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1.5, marginBottom: 6,
+                        borderColor: on ? C.accent : C.line, backgroundColor: on ? C.accentSoft : 'transparent' }}>
+                      <Text style={[styles.claimRowText, on && { color: C.accent, fontFamily: F.bodySemi }]}>{fmtDate(d)}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
 
             <View style={styles.claimRow}>
               <View style={styles.claimRowIcon}><Icon name="switch" size={16} color={C.accent} /></View>
@@ -1120,8 +1165,11 @@ export default function CircuitDetailScreen() {
                 No-shows or skipping the post can get you removed from the app.
               </Text>
             </View>
-            <TouchableOpacity style={[styles.button, loading && styles.buttonDisabled]} onPress={() => { setShowClaimModal(false); isManual ? handleRequest() : handleClaim(); }} disabled={loading}>
-              <Text style={styles.buttonText}>{loading ? 'Sending…' : isManual ? 'Request an invite' : 'I understand, claim tickets'}</Text>
+            <TouchableOpacity style={[styles.button, loading && styles.buttonDisabled]} onPress={() => {
+              if (futureDates.length > 1 && !pickedAt) { Alert.alert('Pick a date', 'Choose the date you are going.'); return; }
+              setShowClaimModal(false); isManual ? handleRequest() : handleClaim();
+            }} disabled={loading}>
+              <Text style={styles.buttonText}>{loading ? 'Sending…' : isManual ? "I'm interested" : 'I understand, claim tickets'}</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.modalCancel} onPress={() => setShowClaimModal(false)}>
               <Text style={styles.modalCancelText}>Never mind</Text>
@@ -1137,7 +1185,7 @@ export default function CircuitDetailScreen() {
             <Text style={styles.modalTitle}>Are you sure?</Text>
             <Text style={styles.modalBody}>
               {isRequested
-                ? (isManual ? "Your invite request for this event will be canceled." : "The business won't see your request anymore.")
+                ? (isManual ? "You'll be taken off the interested list for this event." : "The business won't see your request anymore.")
                 : "Backing out after claiming can count against you. Don't use the code if you give up your tickets."}
             </Text>
             <TouchableOpacity style={[styles.unclaimConfirmBtn, loading && styles.buttonDisabled]} onPress={handleWithdraw} disabled={loading}>

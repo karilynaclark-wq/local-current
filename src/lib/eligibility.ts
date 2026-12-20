@@ -53,13 +53,24 @@ function currentThreshold(min: number, createdAt: string | undefined): number {
   return stages[Math.min(days, stages.length - 1)];
 }
 
-function numericStatus(circuit: Circuit, counts: PlatformCountMap): 'eligible' | 'soon' | 'no' {
-  const min = circuit.min_followers as number;
+/** Median views per platform over the last 30 days (fewer than 3 videos counts as 0). */
+export type PlatformMedianMap = Partial<Record<'tiktok' | 'instagram', number>>;
+
+function numericStatus(circuit: Circuit, counts: PlatformCountMap, medians?: PlatformMedianMap): 'eligible' | 'soon' | 'no' {
+  const min = circuit.min_followers ?? 0;
+  const minViews = circuit.min_median_views ?? 0;
   const platforms = circuit.required_platform === 'tiktok' ? ['tiktok']
     : circuit.required_platform === 'instagram' ? ['instagram']
     : ['tiktok', 'instagram'];
-  const best = Math.max(-1, ...platforms.map(p => counts[p as 'tiktok' | 'instagram'] ?? -1));
-  if (best < 0 || best < min) return 'no';
+  // A platform qualifies when it meets both the follower and the median-views minimum.
+  const ok = platforms.filter(p => {
+    const n = counts[p as 'tiktok' | 'instagram'];
+    if (n == null || n < min) return false;
+    return minViews <= 0 || (medians?.[p as 'tiktok' | 'instagram'] ?? 0) >= minViews;
+  });
+  if (circuit.required_platform === 'both' ? ok.length < 2 : ok.length === 0) return 'no';
+  const best = Math.max(...ok.map(p => counts[p as 'tiktok' | 'instagram'] as number));
+  if ((circuit as any).approval_mode === 'manual') return 'eligible'; // no tiered rollout
   return best >= currentThreshold(min, circuit.created_at) ? 'eligible' : 'soon';
 }
 
@@ -100,12 +111,15 @@ export function eligibilityStatus(
   niches: string[],
   creatorFollowers?: PlatformFollowerMap,
   creatorCounts?: PlatformCountMap,
+  creatorMedians?: PlatformMedianMap,
 ): 'eligible' | 'soon' | 'no' {
   const requiredNiches: string[] = circuit.eligibility_niches ?? [];
   const nicheOk = requiredNiches.length === 0 || niches.some(n => requiredNiches.includes(n));
   if (!nicheOk) return 'no';
 
-  if (circuit.min_followers != null) return numericStatus(circuit, creatorCounts ?? {});
+  if (circuit.min_followers != null || circuit.min_median_views || circuit.required_platform === 'both') {
+    return numericStatus(circuit, creatorCounts ?? {}, creatorMedians);
+  }
 
   const pf = circuit.platform_followers;
   const selectedPlatforms = pf
@@ -171,12 +185,13 @@ export function isEligibleForCircuit(
   niches: string[],
   creatorFollowers?: PlatformFollowerMap,
   creatorCounts?: PlatformCountMap,
+  creatorMedians?: PlatformMedianMap,
 ): boolean {
   const requiredNiches: string[] = circuit.eligibility_niches ?? [];
   const nicheOk = requiredNiches.length === 0 || niches.some(n => requiredNiches.includes(n));
 
-  if (circuit.min_followers != null) {
-    return nicheOk && numericStatus(circuit, creatorCounts ?? {}) === 'eligible';
+  if (circuit.min_followers != null || circuit.min_median_views || circuit.required_platform === 'both') {
+    return nicheOk && numericStatus(circuit, creatorCounts ?? {}, creatorMedians) === 'eligible';
   }
 
   const pf = circuit.platform_followers;
@@ -201,4 +216,15 @@ export function isEligibleForCircuit(
   const eligibleRanges = currentlyEligibleRanges(circuit);
   const followerOk = eligibleRanges.length === 0 || eligibleRanges.includes(followerRange);
   return followerOk && nicheOk;
+}
+
+/** The signed-in creator's 30-day median views per platform (fewer than 3 videos counts as 0). */
+export async function fetchMyMedians(creatorId: string): Promise<PlatformMedianMap> {
+  const { supabase } = await import('./supabase');
+  const { data } = await supabase.rpc('creator_median_views', { p_creator_id: creatorId });
+  const out: PlatformMedianMap = {};
+  for (const r of (data ?? []) as any[]) {
+    if (r.platform === 'tiktok' || r.platform === 'instagram') out[r.platform as 'tiktok' | 'instagram'] = r.video_count >= 3 ? r.median_views ?? 0 : 0;
+  }
+  return out;
 }

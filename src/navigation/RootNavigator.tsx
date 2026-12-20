@@ -35,6 +35,7 @@ import PostIntroScreen from '../screens/business/PostIntroScreen';
 import MyCircuitsScreen from '../screens/shared/MyCircuitsScreen';
 import ProfileScreen from '../screens/shared/ProfileScreen';
 import SettingsScreen from '../screens/shared/SettingsScreen';
+import BillingScreen from '../screens/business/BillingScreen';
 import PlaceholderScreen from '../screens/shared/PlaceholderScreen';
 import CreatorProfileScreen from '../screens/creator/CreatorProfileScreen';
 import CreatorPublicProfileScreen from '../screens/creator/CreatorPublicProfileScreen';
@@ -149,6 +150,7 @@ function BusinessProfileStack() {
   return (
     <Stack.Navigator screenOptions={{ headerShown: false }}>
       <Stack.Screen name="BusinessProfile" component={BusinessProfileScreen} />
+      <Stack.Screen name="Billing" component={BillingScreen} />
       <Stack.Screen name="BusinessCircuitDetail" component={BusinessCircuitDetailScreen} />
       <Stack.Screen name="CreatorPublicProfile" component={CreatorPublicProfileScreen} />
       <Stack.Screen name="Settings" component={SettingsScreen} />

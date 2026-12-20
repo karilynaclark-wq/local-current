@@ -6,8 +6,9 @@
 //  - A post already recorded (same video id, or a manually submitted link to
 //    the same video) gets its stats updated, tagged or not.
 //  - A new post whose caption has #localcurrentapp or @localcurrentapp is matched
-//    to the creator's claim whose event it most likely covers, recorded as an
-//    'auto' post, and the claim is marked completed.
+//    to the creator's claim whose event it most likely covers and saved as that
+//    claim's suggested_post. The creator confirms it in the app (submit_post),
+//    which creates the post and completes the claim.
 // Every touched post gets a row in post_stat_snapshots.
 
 // deno-lint-ignore no-explicit-any
@@ -96,7 +97,7 @@ export async function addInstagramInsights(post: NormalizedPost, accessToken: st
 
 /** When the creator goes: the event's date, else the date they said they booked. */
 function visitTime(c: any): number | null {
-  const v = c.circuit?.event_at ?? c.checked_in_at;
+  const v = c.event_at ?? c.circuit?.event_at ?? c.checked_in_at;
   return v ? new Date(v).getTime() : null;
 }
 
@@ -127,7 +128,7 @@ export async function importTaggedPosts(
 
   const { data: claims } = await db
     .from('redemptions')
-    .select('id, status, claimed_at, checked_in_at, redeemed_at, circuit:circuits(id, business_id, event_at)')
+    .select('id, status, claimed_at, checked_in_at, redeemed_at, event_at, circuit:circuits(id, business_id, event_at)')
     .eq('creator_id', creator.id)
     .in('status', OPEN_STATUSES);
   const claimsWithPost = new Set(tracked.map((t) => t.redemption_id));
@@ -177,32 +178,20 @@ export async function importTaggedPosts(
     const claim = candidates[0];
     if (!claim) continue;
 
-    const { data: inserted, error } = await db.from('posts').insert({
-      redemption_id: claim.id,
-      creator_id: creator.id,
-      business_id: claim.circuit.business_id,
-      video_url: post.url,
-      platform,
-      ...stats,
-      external_post_id: post.id,
-      caption: post.caption || null,
-      thumbnail_url: post.thumbnail,
-      posted_at: post.postedAt?.toISOString() ?? null,
-      submitted_at: new Date().toISOString(),
-      stats_updated_at: new Date().toISOString(),
-      source: 'auto',
-    }).select('id').single();
-    if (error || !inserted) continue;
-
-    await db.from('post_stat_snapshots').insert({ post_id: inserted.id, ...stats });
-    const eventAt = claim.circuit.event_at ?? claim.checked_in_at ?? new Date().toISOString();
+    // Don't create the post: suggest it on the claim. The creator confirms it
+    // with one tap (or pastes a different link) in the app.
     await db.from('redemptions').update({
-      status: 'completed',
-      checked_in_at: claim.checked_in_at ?? eventAt,
-      redeemed_at: claim.redeemed_at ?? new Date().toISOString(),
+      suggested_post: {
+        platform,
+        id: post.id,
+        url: post.url,
+        caption: post.caption || null,
+        thumbnail: post.thumbnail,
+        posted_at: post.postedAt?.toISOString() ?? null,
+        ...stats,
+      },
     }).eq('id', claim.id);
     claimsWithPost.add(claim.id);
-    tracked.push({ id: inserted.id, redemption_id: claim.id, video_url: post.url, external_post_id: post.id });
     result.imported++;
   }
 
