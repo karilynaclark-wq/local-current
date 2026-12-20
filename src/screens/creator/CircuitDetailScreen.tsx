@@ -463,12 +463,12 @@ export default function CircuitDetailScreen() {
     ? (['tiktok', 'instagram'] as const).filter(p => (pf[p]?.length ?? 0) > 0)
     : [];
   let postOnLabel = '';
-  if (pfKeys.length === 2) postOnLabel = 'TikTok or IG';
+  if (circuit.required_platform === 'both') postOnLabel = 'TikTok and IG';
+  else if (pfKeys.length === 2) postOnLabel = 'TikTok or IG';
   else if (pfKeys.length === 1) postOnLabel = pfKeys[0] === 'tiktok' ? 'TikTok' : 'Instagram';
   else if (circuit.required_platform) {
     postOnLabel = circuit.required_platform === 'tiktok' ? 'TikTok'
       : circuit.required_platform === 'instagram' ? 'Instagram'
-      : circuit.required_platform === 'both' ? 'TikTok and IG'
       : 'TikTok or IG';
   }
 
@@ -655,12 +655,12 @@ export default function CircuitDetailScreen() {
                   </Text>
                 )}
                 {[
-                  effectiveMin != null ? `${minFollowersLabel(effectiveMin)} followers` : null,
+                  effectiveMin != null ? (effectiveMin === 0 ? 'Any following' : `${minFollowersLabel(effectiveMin)} followers`) : null,
                   circuit.min_median_views ? `${circuit.min_median_views >= 1000 ? `${circuit.min_median_views / 1000}K` : circuit.min_median_views}+ median views` : null,
                   postOnLabel ? `Post on ${postOnLabel}` : null,
                   circuit.max_redemptions != null ? `Only ${circuit.max_redemptions} creators get in` : null,
                   isManual && isRecurring ? 'Multiple dates' : null,
-                  isManual && circuit.request_deadline ? `${circuit.business?.business_name ?? 'The business'} will send invites by ${new Date(circuit.request_deadline).toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric' })}` : null,
+                  isManual && circuit.request_deadline ? `Say you're interested by ${new Date(circuit.request_deadline).toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric' })}` : null,
                 ].filter(Boolean).map((x, i) => (i === 0 && eligStatus === null ? x : `  ·  ${x}`)).join('')}
               </Text>
             </TouchableOpacity>
@@ -673,14 +673,14 @@ export default function CircuitDetailScreen() {
             <Text style={styles.stateTitle}>{isManual ? 'You\'re on the list' : 'Request sent 🙌'}</Text>
             {isManual ? (
               <Text style={styles.stepText}>
-                {circuit.business?.business_name ?? 'The business'} will send invites
-                {circuit.request_deadline ? ` by ${new Date(circuit.request_deadline).toLocaleDateString('en-US', { timeZone: 'America/Chicago', weekday: 'long', month: 'short', day: 'numeric' })}` : ''}.
-                We'll let you know if you're invited, and you'll have up to 72 hours to accept.
+                {circuit.business?.business_name ?? 'The business'} picks creators
+                {circuit.request_deadline ? ` after ${new Date(circuit.request_deadline).toLocaleDateString('en-US', { timeZone: 'America/Chicago', weekday: 'long', month: 'short', day: 'numeric' })}` : ''}.
+                We'll let you know if you're picked, and you'll have up to 72 hours to accept.
               </Text>
             ) : null}
             {isManual && circuit.request_deadline && new Date(circuit.request_deadline) < new Date() ? (
               <Text style={styles.stepNote}>
-                The deadline has passed. Waiting on {circuit.business?.business_name ?? 'the business'} to send invites.
+                The deadline has passed. Waiting on {circuit.business?.business_name ?? 'the business'} to pick creators.
               </Text>
             ) : null}
           </View>
@@ -958,7 +958,7 @@ export default function CircuitDetailScreen() {
               <Text style={styles.unclaimBtnText}>Report an issue</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.unclaimBtn} onPress={() => setShowUnclaimModal(true)}>
-              <Text style={styles.unclaimBtnText}>{isRequested ? (isManual ? 'Cancel my request' : 'Withdraw request') : 'Give up my tickets'}</Text>
+              <Text style={styles.unclaimBtnText}>{isRequested ? (isManual ? 'Take me off the list' : 'Withdraw request') : 'Give up my tickets'}</Text>
             </TouchableOpacity>
           </>
         )}
@@ -1124,14 +1124,14 @@ export default function CircuitDetailScreen() {
 
             {futureDates.length > 1 && (
               <View style={{ marginBottom: 12 }}>
-                <Text style={[styles.claimRowText, { marginBottom: 6 }]}>Which date are you going?</Text>
+                <Text style={[styles.dateQ, { marginBottom: 8 }]}>Which date are you going?</Text>
                 {futureDates.map(d => {
                   const on = pickedAt === d;
                   return (
                     <TouchableOpacity key={d} onPress={() => setPickedAt(d)}
                       style={{ paddingVertical: 10, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1.5, marginBottom: 6,
                         borderColor: on ? C.accent : C.line, backgroundColor: on ? C.accentSoft : 'transparent' }}>
-                      <Text style={[styles.claimRowText, on && { color: C.accent, fontFamily: F.bodySemi }]}>{fmtDate(d)}</Text>
+                      <Text style={[styles.dateOpt, on && { color: C.accent, fontFamily: F.bodySemi }]}>{fmtDate(d)}</Text>
                     </TouchableOpacity>
                   );
                 })}
@@ -1142,7 +1142,7 @@ export default function CircuitDetailScreen() {
               <View style={styles.claimRowIcon}><Icon name="switch" size={16} color={C.accent} /></View>
               <Text style={styles.claimRowText}>
                 {isManual
-                  ? <>{circuit.business?.business_name ?? 'The business'} will send invites{circuit.request_deadline ? ` by ${new Date(circuit.request_deadline).toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric' })}` : ''}. If you're invited, you'll get <Text style={styles.claimBold}>{ticketsLabel}</Text> and have <Text style={styles.claimBold}>up to 72 hours to accept</Text>.</>
+                  ? <>{circuit.business?.business_name ?? 'The business'} picks creators{circuit.request_deadline ? ` after ${new Date(circuit.request_deadline).toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric' })}` : ''}. If you're picked, you'll get <Text style={styles.claimBold}>{ticketsLabel}</Text> and have <Text style={styles.claimBold}>up to 72 hours to accept</Text>.</>
                   : <>You'll get a <Text style={styles.claimBold}>code for {ticketsLabel}</Text> to use online right away.</>}
               </Text>
             </View>
@@ -1363,6 +1363,8 @@ const styles = StyleSheet.create({
   },
   perkIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
   perkPillTitle: { fontFamily: F.display, fontWeight: '700', fontSize: 16, color: C.ink },
+  dateQ: { fontFamily: F.bodySemi, fontSize: 14.5, color: C.ink },
+  dateOpt: { fontFamily: F.body, fontSize: 14.5, color: C.ink },
   perkPillSub: { fontFamily: F.body, fontSize: 13.5, color: C.inkSoft, marginTop: 1 },
   bizRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: 6 },
   bizRowLabel: { fontFamily: F.bodySemi, fontSize: 14.5, color: C.inkSoft },
