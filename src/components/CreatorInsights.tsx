@@ -73,10 +73,10 @@ export default function CreatorInsights({ counts, summary, isOwn = false, creato
   return (
     <View style={styles.wrap}>
       {showLocal && (
-        <TouchableOpacity style={styles.local} disabled={!isOwn} onPress={() => setShowWhy(true)} activeOpacity={0.7}>
+        <TouchableOpacity style={styles.local} onPress={() => setShowWhy(true)} activeOpacity={0.7}>
           <Icon name="pin" size={15} color={C.muted} />
           <Text style={styles.localText}>{`${pct}% of recent posts are about Chicago`}</Text>
-          {isOwn && <Icon name="chevron-right" size={14} color={C.muted} />}
+          <Icon name="chevron-right" size={14} color={C.muted} />
         </TouchableOpacity>
       )}
 
@@ -105,7 +105,13 @@ export default function CreatorInsights({ counts, summary, isOwn = false, creato
       <Modal visible={!!showTop} transparent animationType="fade" onRequestClose={() => setShowTop(null)}>
         <TouchableOpacity style={styles.overlay} activeOpacity={1} onPress={() => setShowTop(null)}>
           <View style={styles.box} onStartShouldSetResponder={() => true}>
-            <Text style={styles.boxTitle}>Top videos · last 30 days</Text>
+            <Text style={styles.boxTitle}>Why this matters</Text>
+            <Text style={styles.boxBody}>
+              {isOwn
+                ? 'Views vary from video to video, but this gives businesses a general sense of what to expect from yours.'
+                : "Views vary from video to video, but this gives you a general sense of what to expect from this creator's."}
+            </Text>
+            <Text style={[styles.topHead, { marginTop: 6 }]}>Top videos · last 30 days</Text>
             {medianRows.filter(p => p === showTop).map(p => (
               <View key={p} style={{ gap: 6, marginTop: 4 }}>
                 <View style={styles.medianItem}>
@@ -133,20 +139,24 @@ export default function CreatorInsights({ counts, summary, isOwn = false, creato
           <View style={styles.box} onStartShouldSetResponder={() => true}>
             <Text style={styles.boxTitle}>Why this matters</Text>
             <Text style={styles.boxBody}>
-              This helps businesses know your content will be shown to others in Chicago.
+              {isOwn
+                ? 'This helps businesses know if your content (and therefore your audience) is focused on Chicago, so they can expect real neighbors to see your videos!'
+                : "This shows if a creator's content (and therefore their audience) is focused on Chicago, so you can expect real neighbors to see their videos!"}
             </Text>
             <Text style={styles.boxFine}>
-              We look at your recent posts and count how many are about Chicago.
+              We look at {isOwn ? 'your' : 'their'} recent posts and count how many are about Chicago.
             </Text>
             <TouchableOpacity style={styles.boxBtn} onPress={() => setShowWhy(false)} activeOpacity={0.85}>
               <Text style={styles.boxBtnText}>Got it</Text>
             </TouchableOpacity>
+            {isOwn && (<>
             <Text style={styles.boxFine}>Think this stat is inaccurate?</Text>
             <TouchableOpacity
               onPress={() => Linking.openURL(`mailto:hello@localcurrentapp.com?subject=${encodeURIComponent('My local stat looks wrong')}&body=${encodeURIComponent(`My profile says ${pct}% of my recent posts are about Chicago, but I think that's inaccurate because: `)}`)}
             >
               <Text style={styles.boxLink}>Let us know</Text>
             </TouchableOpacity>
+            </>)}
           </View>
         </TouchableOpacity>
       </Modal>
