@@ -3,6 +3,10 @@ import { supabase } from './supabase';
 
 export const PRICE_PER_VIDEO = 25;
 
+// Off = free during launch: no card step, no prices, no Billing row.
+// Before turning on: re-enable the billing-monthly cron and the priced create_billing_charge trigger.
+export const BILLING_ENABLED: boolean = false;
+
 export type Card = { brand: string; last4: string } | null;
 export type Charge = {
   id: string;

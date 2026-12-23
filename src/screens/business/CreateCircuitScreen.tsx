@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { supabase } from '../../lib/supabase';
-import { addCard, getBilling, PRICE_PER_VIDEO } from '../../lib/billing';
+import { addCard, BILLING_ENABLED, getBilling, PRICE_PER_VIDEO } from '../../lib/billing';
 import { trackEvent } from '../../lib/analytics';
 import { C, F, R, S } from '../../theme';
 import { Icon } from '../../components/Icon';
@@ -199,8 +199,8 @@ export default function CreateCircuitScreen() {
     setLoading(true);
     try {
       // A card must be on file before posting (charged monthly, only for live videos).
-      let { card } = await getBilling();
-      if (!card) {
+      let card = BILLING_ENABLED ? (await getBilling()).card : null;
+      if (BILLING_ENABLED && !card) {
         const go = await new Promise<boolean>((resolve) => Alert.alert(
           'Add a payment method',
           `Your first video is free. After that, $${PRICE_PER_VIDEO} per video, only once it's live, billed monthly.`,
@@ -535,11 +535,11 @@ export default function CreateCircuitScreen() {
 
               <View style={[styles.costBox, { marginTop: 16 }]}>
                 <Text style={styles.costLine}>
-                  {approvalMode === 'instant'
+                  {!BILLING_ENABLED ? 'Free during launch' : approvalMode === 'instant'
                     ? `Estimated cost: $${(creatorCount ?? 0) * PRICE_PER_VIDEO} (${creatorCount} ${creatorCount === 1 ? 'video' : 'videos'} × $${PRICE_PER_VIDEO})`
                     : `Estimated cost: $${PRICE_PER_VIDEO} per creator you choose`}
                 </Text>
-                <Text style={styles.costNote}>Your first video is free.</Text>
+                <Text style={styles.costNote}>{BILLING_ENABLED ? 'Your first video is free.' : 'No card needed.'}</Text>
               </View>
 
               <Text style={[styles.label, styles.labelGap]}>Here's what happens next</Text>
@@ -549,12 +549,12 @@ export default function CreateCircuitScreen() {
                   <Text style={styles.nextText}>{t}</Text>
                 </View>
               ))}
-              <View style={styles.nextRow}>
+              {BILLING_ENABLED && <View style={styles.nextRow}>
                 <Icon name="ticket" size={14} color={C.accent} />
                 <Text style={styles.nextText}>
                   Billing: your first video is free, then ${PRICE_PER_VIDEO} per video once it's live, billed monthly to your card. You can request a refund on any video in Settings, then Billing.
                 </Text>
-              </View>
+              </View>}
 
               <TouchableOpacity style={[styles.button, loading && styles.buttonDisabled]} onPress={handleCreate} disabled={loading}>
                 <Icon name="sparkles" size={18} color="#fff" />
