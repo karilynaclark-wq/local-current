@@ -386,7 +386,7 @@ export default function RootNavigator() {
     }
     if (creatorStatus === 'approved' || creatorStatus === 'pending') return <CreatorTabs />;
     if (creatorStatus === 'rejected') return <CreatorPendingStack />;
-    return <AuthStack />;
+    return <AuthStack initialRoute="CreatorOnboarding" />;
   }
 
   return (

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Session } from '@supabase/supabase-js';
+import { ensureProfile } from '../lib/auth';
 import { supabase } from '../lib/supabase';
 import { Profile } from '../types';
 import { identifyUser, resetAnalytics } from '../lib/analytics';
@@ -27,7 +28,10 @@ export function useAuth() {
 
   async function fetchProfile(userId: string, email: string) {
     try {
-      const { data } = await supabase.from('profiles').select('id, full_name, role, created_at, avatar_url, email_opt_out').eq('id', userId).single();
+      const load = () => supabase.from('profiles').select('id, full_name, role, created_at, avatar_url, email_opt_out').eq('id', userId).single();
+      let { data, error } = await load();
+      // Signed up but the profile row was never saved: create it so they can finish onboarding.
+      if (error?.code === 'PGRST116') { await ensureProfile(); ({ data } = await load()); }
       setProfile(data ? ({ ...data, email } as any) : null);
       if (data) identifyUser(userId, { role: data.role });
     } catch {

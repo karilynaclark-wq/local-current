@@ -5,9 +5,8 @@ import {
 } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import * as Haptics from 'expo-haptics';
-import { signUp } from '../../lib/auth';
+import { ensureProfile, signUp } from '../../lib/auth';
 import * as WebBrowser from 'expo-web-browser';
-import { supabase } from '../../lib/supabase';
 import { trackEvent } from '../../lib/analytics';
 import { UserRole } from '../../types';
 import { C, F, R, S } from '../../theme';
@@ -21,13 +20,22 @@ export default function SignUpScreen() {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [agreedToAuthority, setAgreedToAuthority] = useState(false);
   const [loading, setLoading] = useState(false);
 
   async function handleSignUp() {
-    if (!fullName || !email || !password) {
+    if (!fullName.trim() || !email.trim() || !password || !confirmPassword) {
       Alert.alert('Missing fields', 'Please fill in all fields.');
+      return;
+    }
+    if (password.length < 8) {
+      Alert.alert('Password too short', 'Password must be at least 8 characters.');
+      return;
+    }
+    if (password !== confirmPassword) {
+      Alert.alert("Passwords don't match", 'Please type the same password in both boxes.');
       return;
     }
     if (!agreedToTerms) {
@@ -40,7 +48,7 @@ export default function SignUpScreen() {
     }
     setLoading(true);
     try {
-      const data = await signUp(email, password, fullName, role);
+      const data = await signUp(email.trim(), password, fullName.trim(), role);
       if (!data.session) {
         // Email confirmation is on: verify the code first, then the profile is created.
         trackEvent('signed_up', { role });
@@ -48,14 +56,7 @@ export default function SignUpScreen() {
         navigation.navigate('VerifyEmail', { email: email.trim() });
         return;
       }
-      if (data.user) {
-        await supabase.from('profiles').upsert({
-          id: data.user.id,
-          email,
-          full_name: fullName,
-          role,
-        });
-      }
+      await ensureProfile();
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       trackEvent('signed_up', { role });
       navigation.navigate(role === 'creator' ? 'CreatorOnboarding' : 'BusinessOnboarding');
@@ -63,7 +64,9 @@ export default function SignUpScreen() {
       if (e.message?.includes('profiles_pkey') || e.message?.includes('duplicate key')) {
         Alert.alert('Account already exists', 'This profile already exists — log in to access your account.');
       } else {
-        Alert.alert('Error', e.message);
+        // Server trouble (timeouts, 5xx) comes back as raw technical text.
+        const serverError = (e.status ?? 0) >= 500 || e.name === 'AuthRetryableFetchError';
+        Alert.alert('Could not create account', serverError ? "We couldn't create your account. Please try again in a minute." : e.message);
       }
       setLoading(false);
     }
@@ -91,7 +94,10 @@ export default function SignUpScreen() {
             <TextInput style={styles.input} value={email} onChangeText={setEmail} placeholder="you@example.com" placeholderTextColor={C.muted2} keyboardType="email-address" autoCapitalize="none" />
 
             <Text style={styles.label}>Password</Text>
-            <TextInput style={styles.input} value={password} onChangeText={setPassword} placeholder="Min. 8 characters" placeholderTextColor={C.muted2} secureTextEntry />
+            <TextInput style={styles.input} value={password} onChangeText={setPassword} placeholder="Min. 8 characters" placeholderTextColor={C.muted2} secureTextEntry textContentType="newPassword" />
+
+            <Text style={styles.label}>Confirm password</Text>
+            <TextInput style={styles.input} value={confirmPassword} onChangeText={setConfirmPassword} placeholder="Type it again" placeholderTextColor={C.muted2} secureTextEntry textContentType="newPassword" />
 
             <TouchableOpacity style={styles.checkRow} onPress={() => setAgreedToTerms(v => !v)} activeOpacity={0.7}>
               <View style={[styles.checkbox, agreedToTerms && styles.checkboxChecked]}>

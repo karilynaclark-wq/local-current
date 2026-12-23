@@ -9,7 +9,7 @@ import { EMPTY_ADDRESS, formatAddress, validateAddress, type AddressParts } from
 import { useNavigation } from '@react-navigation/native';
 import { supabase } from '../../lib/supabase';
 import { trackEvent } from '../../lib/analytics';
-import { signOut } from '../../lib/auth';
+import { ensureProfile, signOut } from '../../lib/auth';
 import { C, F, R, S } from '../../theme';
 import { Icon, SocialIcon } from '../../components/Icon';
 import WelcomeFlow, { type WelcomePage } from '../../components/WelcomeFlow';
@@ -22,8 +22,6 @@ const CONNECTORS: Record<SocialApi, { label: string; kind: 'tt' | 'ig'; connect:
   instagram: { label: 'Instagram', kind: 'ig', connect: connectInstagram },
   tiktok: { label: 'TikTok', kind: 'tt', connect: connectTikTok },
 };
-
-type Step = 1 | 2;
 
 // Shown once, right after the business finishes sign-up.
 const WELCOME_PAGES: WelcomePage[] = [
@@ -38,11 +36,6 @@ export default function BusinessOnboardingScreen() {
   const navigation = useNavigation<any>();
   const [showWelcome, setShowWelcome] = useState(false);
   const [firstName, setFirstName] = useState('');
-  const [step, setStep] = useState<Step>(1);
-
-  const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [businessName, setBusinessName] = useState('');
   const [website, setWebsite] = useState('');
   const [description, setDescription] = useState('');
@@ -50,18 +43,14 @@ export default function BusinessOnboardingScreen() {
   const [instagram, setInstagram] = useState('');
   const [tiktok, setTiktok] = useState('');
   const [loading, setLoading] = useState(false);
-  const [accountCreated, setAccountCreated] = useState(false);
   const [verified, setVerified] = useState<Partial<Record<SocialApi, SocialConnection>>>({});
   const [connecting, setConnecting] = useState<SocialApi | null>(null);
   const [manualOpen, setManualOpen] = useState<Partial<Record<SocialApi, boolean>>>({});
 
-  // The account is created at step 1. If we're (re)mounted with a session
-  // already present, resume at step 2.
+  // The account already exists (SignUp, then VerifyEmail). Show any connected socials.
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
       if (data.session) {
-        setAccountCreated(true);
-        setStep(2);
         getConnections().then(conns => {
           const v: Partial<Record<SocialApi, SocialConnection>> = {};
           for (const c of conns) if (c.connection_type === 'oauth') v[c.platform] = c;
@@ -96,49 +85,6 @@ export default function BusinessOnboardingScreen() {
     }
   }
 
-  async function handleStep1() {
-    if (!fullName || !email || !password) {
-      Alert.alert('Required', 'Please fill in all fields.');
-      return;
-    }
-    if (password.length < 8) {
-      Alert.alert('Password too short', 'Password must be at least 8 characters.');
-      return;
-    }
-    if (accountCreated) { setStep(2); return; }
-    setLoading(true);
-    try {
-      // Create the account now so step 2 can connect social accounts (which
-      // requires a signed-in user). The navigator keeps business accounts on
-      // this screen until the businesses row is saved.
-      const { data, error: signUpError } = await supabase.auth.signUp({
-        email,
-        password,
-        options: { data: { full_name: fullName, role: 'business' } },
-      });
-      if (signUpError) throw signUpError;
-      if (!data.user) throw new Error('Sign up failed');
-
-      const { error: profileError } = await supabase.from('profiles').upsert({
-        id: data.user.id,
-        email,
-        full_name: fullName,
-        role: 'business',
-      });
-      if (profileError) throw profileError;
-      setAccountCreated(true);
-      setStep(2);
-    } catch (e: any) {
-      if (e.message?.includes('already registered') || e.message?.includes('duplicate key')) {
-        Alert.alert('Account already exists', 'This email already has an account — log in instead.');
-      } else {
-        Alert.alert('Error', e.message);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }
-
   async function handleSubmit() {
     if (!businessName) {
       Alert.alert('Required', 'Please enter your business name.');
@@ -161,6 +107,7 @@ export default function BusinessOnboardingScreen() {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error('Not signed in — please go back and create your account.');
 
+      await ensureProfile();
       const { error: bizError } = await supabase.from('businesses').insert({
         profile_id: user.id,
         business_name: businessName.replace(/\b\w/g, c => c.toUpperCase()),
@@ -172,7 +119,7 @@ export default function BusinessOnboardingScreen() {
         subscription_tier: 'starter',
       });
       if (bizError) throw bizError;
-      setFirstName(String(user.user_metadata?.full_name ?? fullName ?? '').split(' ')[0]);
+      setFirstName(String(user.user_metadata?.full_name ?? '').split(' ')[0]);
       trackEvent('signup_completed', { role: 'business' });
       setShowWelcome(true);
     } catch (e: any) {
@@ -191,43 +138,6 @@ export default function BusinessOnboardingScreen() {
     <SafeAreaView style={styles.container}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-
-          {/* Progress dots */}
-          <View style={styles.progressRow}>
-            <View style={[styles.progressDot, styles.progressDotActive]} />
-            <View style={[styles.progressLine, step === 2 && styles.progressLineActive]} />
-            <View style={[styles.progressDot, step === 2 && styles.progressDotActive]} />
-          </View>
-
-          {step === 1 ? (
-            <>
-              <TouchableOpacity onPress={() => navigation.goBack()} style={styles.back}>
-                <Text style={styles.backText}>← Back</Text>
-              </TouchableOpacity>
-
-              <Text style={styles.title}>Set up your account</Text>
-              <Text style={styles.subtitle}>You'll use this to log in</Text>
-
-              <Text style={styles.label}>Your full name *</Text>
-              <TextInput style={styles.input} value={fullName} onChangeText={setFullName} placeholder="Jane Smith" placeholderTextColor={C.muted2} autoCapitalize="words" />
-
-              <Text style={styles.label}>Email *</Text>
-              <TextInput style={styles.input} value={email} onChangeText={setEmail} placeholder="you@yourbusiness.com" placeholderTextColor={C.muted2} keyboardType="email-address" autoCapitalize="none" />
-
-              <Text style={styles.label}>Password *</Text>
-              <TextInput style={styles.input} value={password} onChangeText={setPassword} placeholder="Min. 8 characters" placeholderTextColor={C.muted2} secureTextEntry />
-
-              <TouchableOpacity style={[styles.button, loading && styles.buttonDisabled]} onPress={handleStep1} disabled={loading}>
-                <Text style={styles.buttonText}>{loading ? 'Creating account…' : 'Continue'}</Text>
-              </TouchableOpacity>
-            </>
-          ) : (
-            <>
-              {!accountCreated && (
-                <TouchableOpacity onPress={() => setStep(1)} style={styles.back}>
-                  <Text style={styles.backText}>← Back</Text>
-                </TouchableOpacity>
-              )}
 
               <Text style={styles.title}>Tell us about your business</Text>
               <Text style={styles.subtitle}>This is what creators will see</Text>
@@ -294,8 +204,6 @@ export default function BusinessOnboardingScreen() {
               <TouchableOpacity style={[styles.button, loading && styles.buttonDisabled]} onPress={handleSubmit} disabled={loading}>
                 <Text style={styles.buttonText}>{loading ? 'Setting up…' : 'Launch my dashboard'}</Text>
               </TouchableOpacity>
-            </>
-          )}
           <TouchableOpacity onPress={async () => { await signOut().catch(() => {}); navigation.reset({ index: 0, routes: [{ name: 'RoleSelect' }] }); }} style={{ alignItems: 'center', paddingVertical: 16 }}>
             <Text style={{ fontFamily: F.bodySemi, fontSize: 13.5, color: C.muted }}>Sign out</Text>
           </TouchableOpacity>
@@ -308,13 +216,6 @@ export default function BusinessOnboardingScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: C.paper },
   scroll: { padding: 24 },
-  progressRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 28 },
-  progressDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: C.line2 },
-  progressDotActive: { backgroundColor: C.accent },
-  progressLine: { flex: 1, height: 2, backgroundColor: C.line2, marginHorizontal: 6 },
-  progressLineActive: { backgroundColor: C.accent },
-  back: { marginBottom: 16 },
-  backText: { fontFamily: F.bodySemi, color: C.accent, fontSize: 15 },
   title: { fontFamily: F.displayXBold, fontWeight: '800', fontSize: 26, letterSpacing: -0.4, color: C.ink, marginBottom: 4 },
   subtitle: { fontFamily: F.body, fontSize: 14, color: C.muted, marginBottom: 24 },
   sectionHeader: { fontFamily: F.display, fontWeight: '700', fontSize: 15, color: C.ink, marginTop: 24, marginBottom: 4 },

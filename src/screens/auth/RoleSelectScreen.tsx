@@ -10,11 +10,7 @@ export default function RoleSelectScreen() {
   const navigation = useNavigation<any>();
 
   function select(role: UserRole) {
-    if (role === 'business') {
-      navigation.navigate('BusinessOnboarding');
-    } else {
-      navigation.navigate('SignUp', { role });
-    }
+    navigation.navigate('SignUp', { role });
   }
 
   return (

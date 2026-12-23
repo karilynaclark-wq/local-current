@@ -9,6 +9,7 @@ import {
 import { useNavigation, useRoute } from '@react-navigation/native';
 import * as Haptics from 'expo-haptics';
 import { supabase } from '../../lib/supabase';
+import { ensureProfile } from '../../lib/auth';
 import { trackEvent } from '../../lib/analytics';
 import { C, F, R, S } from '../../theme';
 import { Icon } from '../../components/Icon';
@@ -32,7 +33,8 @@ export default function VerifyEmailScreen() {
     }
     const meta = data.user.user_metadata ?? {};
     const role = meta.role === 'business' ? 'business' : 'creator';
-    await supabase.from('profiles').upsert({ id: data.user.id, email, full_name: meta.full_name ?? '', role });
+    // If this fails, onboarding tries again before saving.
+    await ensureProfile().catch(() => {});
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     trackEvent('email_verified', { role });
     setLoading(false);
