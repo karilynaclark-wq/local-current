@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet,
   SafeAreaView, SectionList, RefreshControl, ActivityIndicator,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { supabase } from '../../lib/supabase';
 import { Circuit, eventDateLabel, requestChipFor, type RequestChip } from '../../types';
 import { C, F, R, S } from '../../theme';
@@ -57,10 +57,11 @@ export default function CreatorHomeScreen() {
   const mapRef = React.useRef<Record<string, { status: string; hasPost: boolean }>>({});
   const [creatorStatus, setCreatorStatus] = useState<string | null>(null);
 
-  useEffect(() => { loadCreatorAndCircuits(); }, []);
+  // Reload every time Browse opens, so new events and claim changes show up.
+  useFocusEffect(React.useCallback(() => { loadCreatorAndCircuits(true); }, []));
 
-  async function loadCreatorAndCircuits() {
-    setRefreshing(true);
+  async function loadCreatorAndCircuits(quiet = false) {
+    if (!quiet) setRefreshing(true);
     setError(null);
     try {
       const { data: { user } } = await supabase.auth.getUser();
@@ -114,8 +115,14 @@ export default function CreatorHomeScreen() {
     }
   }
 
-  const eligibleCircuits = circuits.filter(c => isEligibleForCircuit(c, creatorFollowerRange, creatorNiches, creatorFollowers, creatorCounts, creatorMedians));
-  const ineligibleCircuits = circuits.filter(c => !isEligibleForCircuit(c, creatorFollowerRange, creatorNiches, creatorFollowers, creatorCounts, creatorMedians));
+  // Finished events (attended and posted) live in My Currents, not here. Filtered before
+  // the sections are built so the empty message shows when nothing is left.
+  const openCircuits = circuits.filter(c => {
+    const r = redemptionMap[c.id];
+    return !(r?.status === 'completed' && r.hasPost);
+  });
+  const eligibleCircuits = openCircuits.filter(c => isEligibleForCircuit(c, creatorFollowerRange, creatorNiches, creatorFollowers, creatorCounts, creatorMedians));
+  const ineligibleCircuits = openCircuits.filter(c => !isEligibleForCircuit(c, creatorFollowerRange, creatorNiches, creatorFollowers, creatorCounts, creatorMedians));
 
   const sections = [
     ...(eligibleCircuits.length > 0 ? [{ title: 'For you', data: eligibleCircuits, eligible: true }] : []),
@@ -138,7 +145,7 @@ export default function CreatorHomeScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <RequireConnectionGate onConnected={loadCreatorAndCircuits} />
+      <RequireConnectionGate onConnected={() => loadCreatorAndCircuits()} />
       <View style={styles.header}>
         {navigation.canGoBack() && (
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
@@ -150,7 +157,7 @@ export default function CreatorHomeScreen() {
         <NotificationBell />
       </View>
       {error && (
-        <TouchableOpacity style={styles.errorBanner} onPress={loadCreatorAndCircuits}>
+        <TouchableOpacity style={styles.errorBanner} onPress={() => loadCreatorAndCircuits()}>
           <Text style={styles.errorBannerText}>{error}</Text>
         </TouchableOpacity>
       )}
@@ -165,7 +172,7 @@ export default function CreatorHomeScreen() {
         sections={sections}
         keyExtractor={item => item.id}
         contentContainerStyle={styles.list}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={loadCreatorAndCircuits} tintColor={C.accent} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => loadCreatorAndCircuits()} tintColor={C.accent} />}
         ListEmptyComponent={<Text style={styles.empty}>No currents available right now. Check back soon!</Text>}
         renderSectionHeader={({ section }) => (
           sections.length > 1 ? (
@@ -177,8 +184,6 @@ export default function CreatorHomeScreen() {
           // Withdrawn/expired requests can be requested again: show like a fresh current.
           // ("You pick" releases stay visible as "expired": they can't ask again.)
           const redemption = raw && (raw.status === 'cancelled' || (raw.status === 'expired' && item.approval_mode !== 'manual')) ? undefined : raw;
-          const fullyDone = redemption?.status === 'completed' && redemption?.hasPost;
-          if (fullyDone) return null; // hide only after redemption + post both complete
           const neighborhood = neighborhoodFromAddress(item.business?.address);
           let chipStatus: RequestChip | 'active' | undefined;
           if (redemption) {
