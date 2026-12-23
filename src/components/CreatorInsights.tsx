@@ -52,13 +52,18 @@ export default function CreatorInsights({ counts, summary, isOwn = false, creato
   const pct = postsLocal ? Math.round(share! * 100) : 0;
   const [showWhy, setShowWhy] = useState(false);
   const [medians, setMedians] = useState<Record<string, { median: number; top: { views: number; url: string | null }[] }>>({});
+  // Videos in the window per platform; null until loaded so the empty note never flashes.
+  const [videoCounts, setVideoCounts] = useState<Record<string, number> | null>(null);
   const [showTop, setShowTop] = useState<'tiktok' | 'instagram' | null>(null);
 
   useEffect(() => {
     if (!creatorId) return;
-    supabase.rpc('creator_median_views', { p_creator_id: creatorId }).then(({ data }) => {
+    supabase.rpc('creator_median_views', { p_creator_id: creatorId }).then(({ data, error }) => {
+      if (error) return;
       const m: typeof medians = {};
+      const n: Record<string, number> = {};
       for (const r of (data ?? []) as any[]) {
+        n[r.platform] = r.video_count;
         if (r.video_count < MIN_VIDEOS) continue;
         m[r.platform] = {
           median: r.median_views,
@@ -66,6 +71,7 @@ export default function CreatorInsights({ counts, summary, isOwn = false, creato
         };
       }
       setMedians(m);
+      setVideoCounts(n);
     });
   }, [creatorId]);
   const medianRows = (['tiktok', 'instagram'] as const).filter(p => medians[p] != null);
@@ -95,7 +101,15 @@ export default function CreatorInsights({ counts, summary, isOwn = false, creato
                     <Text style={styles.statText}><Text style={styles.statNum}>{compactCount(m.median)}</Text> median views</Text>
                     <Icon name="chevron-right" size={14} color={C.muted} />
                   </TouchableOpacity>
-                ) : <View style={styles.statRight} />}
+                ) : (
+                  <View style={styles.statRight}>
+                    {videoCounts && (
+                      <Text style={styles.statText}>
+                        {videoCounts[c.platform] ? 'Few recent' : 'No recent'} {c.platform === 'instagram' ? 'reels' : 'videos'}
+                      </Text>
+                    )}
+                  </View>
+                )}
               </View>
             );
           })}
@@ -105,26 +119,31 @@ export default function CreatorInsights({ counts, summary, isOwn = false, creato
       <Modal visible={!!showTop} transparent animationType="fade" onRequestClose={() => setShowTop(null)}>
         <TouchableOpacity style={styles.overlay} activeOpacity={1} onPress={() => setShowTop(null)}>
           <View style={styles.box} onStartShouldSetResponder={() => true}>
-            <Text style={styles.boxTitle}>Why this matters</Text>
-            <Text style={styles.boxBody}>
-              {isOwn
-                ? 'Views vary from video to video, but this gives businesses a general sense of what to expect from yours.'
-                : "Views vary from video to video, but this gives you a general sense of what to expect from this creator's."}
-            </Text>
-            <Text style={[styles.topHead, { marginTop: 6 }]}>Top videos · last 30 days</Text>
             {medianRows.filter(p => p === showTop).map(p => (
-              <View key={p} style={{ gap: 6, marginTop: 4 }}>
-                <View style={styles.medianItem}>
-                  <SocialIcon kind={p === 'tiktok' ? 'tt' : 'ig'} size={14} color={C.ink} />
-                  <Text style={styles.topHead}>{p === 'tiktok' ? 'TikTok' : 'Instagram'} · median {compactCount(medians[p].median)}</Text>
+              <View key={p} style={{ gap: 10 }}>
+                <Text style={styles.boxTitle}>{compactCount(medians[p].median)} median views</Text>
+                <Text style={styles.boxBody}>
+                  Half of {isOwn ? 'your' : 'their'} {p === 'tiktok' ? 'TikToks' : 'Instagram reels'} from the last 30 days got more views than this, and half got fewer.
+                </Text>
+                <Text style={styles.boxHead}>Why this matters</Text>
+                <Text style={styles.boxBody}>
+                  {isOwn
+                    ? 'It shows what your typical video gets, so businesses can get a general sense of what to expect.'
+                    : 'It shows what a typical video gets, so you can get a general sense of what to expect.'}
+                </Text>
+                <Text style={styles.boxHead}>{isOwn ? 'Your' : 'Their'} biggest hits</Text>
+                <Text style={styles.boxBody}>
+                  {isOwn ? "You've also had some recent standouts. Here are your top 3 in the last 30 days:" : "They've also had some recent standouts. Here are their top 3 in the last 30 days:"}
+                </Text>
+                <View style={{ gap: 6 }}>
+                  {medians[p].top.map((t, i) => (
+                    <TouchableOpacity key={i} style={styles.topRow} disabled={!t.url} onPress={() => t.url && Linking.openURL(t.url)} activeOpacity={0.7}>
+                      <Text style={styles.topRank}>#{i + 1}</Text>
+                      <Text style={styles.topViews}>{compactCount(t.views)} views</Text>
+                      {t.url && <Icon name="link" size={13} color={C.accent} />}
+                    </TouchableOpacity>
+                  ))}
                 </View>
-                {medians[p].top.map((t, i) => (
-                  <TouchableOpacity key={i} style={styles.topRow} disabled={!t.url} onPress={() => t.url && Linking.openURL(t.url)} activeOpacity={0.7}>
-                    <Text style={styles.topRank}>#{i + 1}</Text>
-                    <Text style={styles.topViews}>{compactCount(t.views)} views</Text>
-                    {t.url && <Icon name="link" size={13} color={C.accent} />}
-                  </TouchableOpacity>
-                ))}
               </View>
             ))}
             <TouchableOpacity style={styles.boxBtn} onPress={() => setShowTop(null)} activeOpacity={0.85}>
@@ -137,14 +156,15 @@ export default function CreatorInsights({ counts, summary, isOwn = false, creato
       <Modal visible={showWhy} transparent animationType="fade" onRequestClose={() => setShowWhy(false)}>
         <TouchableOpacity style={styles.overlay} activeOpacity={1} onPress={() => setShowWhy(false)}>
           <View style={styles.box} onStartShouldSetResponder={() => true}>
-            <Text style={styles.boxTitle}>Why this matters</Text>
+            <Text style={styles.boxTitle}>{pct}% about Chicago</Text>
+            <Text style={styles.boxBody}>
+              We read the captions on {isOwn ? 'your' : 'their'} recent posts. Of the ones that mention a place, {pct}% are about Chicago.
+            </Text>
+            <Text style={styles.boxHead}>Why this matters</Text>
             <Text style={styles.boxBody}>
               {isOwn
-                ? 'This helps businesses know if your content (and therefore your audience) is focused on Chicago, so they can expect real neighbors to see your videos!'
-                : "This shows if a creator's content (and therefore their audience) is focused on Chicago, so you can expect real neighbors to see their videos!"}
-            </Text>
-            <Text style={styles.boxFine}>
-              We look at {isOwn ? 'your' : 'their'} recent posts and count how many are about Chicago.
+                ? 'Businesses want to reach people nearby, so they look for creators who post about Chicago.'
+                : 'Creators who post about Chicago are a better fit for reaching people nearby.'}
             </Text>
             <TouchableOpacity style={styles.boxBtn} onPress={() => setShowWhy(false)} activeOpacity={0.85}>
               <Text style={styles.boxBtnText}>Got it</Text>
@@ -168,6 +188,7 @@ const styles = StyleSheet.create({
   overlay: { flex: 1, backgroundColor: 'rgba(36,29,23,0.55)', justifyContent: 'center', padding: 28 },
   box: { backgroundColor: C.card, borderRadius: R.lg, padding: 24, gap: 10 },
   boxTitle: { fontFamily: F.displayXBold, fontWeight: '800', fontSize: 20, color: C.ink },
+  boxHead: { fontFamily: F.bodyBold, fontSize: 15, color: C.ink, marginTop: 6, marginBottom: -6 },
   boxBody: { fontFamily: F.body, fontSize: 15, lineHeight: 22, color: C.inkSoft },
   boxFine: { fontFamily: F.body, fontSize: 12.5, lineHeight: 18, color: C.muted, textAlign: 'center' },
   boxBtn: { backgroundColor: C.accent, borderRadius: R.btn, padding: 14, alignItems: 'center', marginTop: 6, marginBottom: 4 },
