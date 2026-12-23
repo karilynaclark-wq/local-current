@@ -12,7 +12,7 @@ import CreatorInsights from '../../components/CreatorInsights';
 import { ReviewsSection } from '../../components/Reviews';
 import { Icon, Mark, SocialIcon } from '../../components/Icon';
 import {
-  getConnections, connectTikTok, syncTikTok, disconnectTikTok,
+  alreadyConnectedMessage, getConnections, connectTikTok, syncTikTok, disconnectTikTok,
   connectInstagram, syncInstagram, disconnectInstagram, saveManualConnection,
   type SocialConnection, type Platform, type ConnectResult,
 } from '../../lib/socialConnect';
@@ -110,6 +110,8 @@ export default function CreatorProfileScreen() {
       if (result === 'success') {
         setConnections(await getConnections());
         Alert.alert('Connected', `Your ${label} account is now linked.`);
+      } else if (result === 'already_connected') {
+        Alert.alert('Already connected', alreadyConnectedMessage(label));
       } else if (result === 'account_type') {
         Alert.alert(
           'Personal account',

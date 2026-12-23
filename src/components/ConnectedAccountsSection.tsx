@@ -5,7 +5,7 @@ import { View, Text, StyleSheet, Alert } from 'react-native';
 import { trackEvent } from '../lib/analytics';
 import { C, F } from '../theme';
 import {
-  getConnections, connectTikTok, syncTikTok, disconnectTikTok,
+  alreadyConnectedMessage, getConnections, connectTikTok, syncTikTok, disconnectTikTok,
   connectInstagram, syncInstagram, disconnectInstagram, saveManualConnection,
   type SocialConnection, type Platform, type ConnectResult,
 } from '../lib/socialConnect';
@@ -37,6 +37,8 @@ export default function ConnectedAccountsSection() {
       if (result === 'success') {
         setConnections(await getConnections());
         Alert.alert('Connected', `Your ${label} account is now linked.`);
+      } else if (result === 'already_connected') {
+        Alert.alert('Already connected', alreadyConnectedMessage(label));
       } else if (result === 'account_type') {
         Alert.alert(
           'Personal account',

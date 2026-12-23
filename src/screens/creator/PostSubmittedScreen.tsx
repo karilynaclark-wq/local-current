@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
-  SafeAreaView, ScrollView, KeyboardAvoidingView, Platform,
+  SafeAreaView, ScrollView, KeyboardAvoidingView, Platform, Alert,
 } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { supabase } from '../../lib/supabase';
@@ -18,20 +18,26 @@ export default function PostSubmittedScreen() {
   const [anonymous, setAnonymous] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
+  // Close this form first, so the tab isn't still showing it when they come back.
+  function finish() {
+    const tabs = navigation.getParent();
+    navigation.popToTop();
+    tabs?.navigate('ProfileTab');
+  }
+
   async function handleComplete() {
-    setSubmitting(true);
-    try {
-      if (redemptionId && rating) {
-        await supabase.rpc('rate_business', {
-          p_redemption_id: redemptionId, p_rating: rating, p_note: note, p_anonymous: anonymous,
-        });
-      }
-    } catch (_) {
-      // review is optional
-    } finally {
+    if (redemptionId && rating) {
+      setSubmitting(true);
+      const { error } = await supabase.rpc('rate_business', {
+        p_redemption_id: redemptionId, p_rating: rating, p_note: note, p_anonymous: anonymous,
+      });
       setSubmitting(false);
-      navigation.getParent()?.navigate('ProfileTab');
+      if (error) {
+        Alert.alert('Could not save your review', 'Please try again, or tap Skip. Your video was already submitted.');
+        return;
+      }
     }
+    finish();
   }
 
   return (
@@ -86,7 +92,7 @@ export default function PostSubmittedScreen() {
             <Text style={styles.buttonText}>{submitting ? 'Saving…' : rating ? 'Submit review' : 'Done'}</Text>
           </TouchableOpacity>
 
-          <TouchableOpacity style={styles.skipBtn} onPress={() => navigation.getParent()?.navigate('ProfileTab')}>
+          <TouchableOpacity style={styles.skipBtn} onPress={finish}>
             <Text style={styles.skipText}>Skip</Text>
           </TouchableOpacity>
 

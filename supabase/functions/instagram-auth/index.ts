@@ -196,7 +196,7 @@ serve(async (req) => {
         return Response.redirect(`${APP_DEEP_LINK}?status=error&reason=account_type`, 302);
       }
 
-      await db.from('social_connections').upsert({
+      const { error: saveErr } = await db.from('social_connections').upsert({
         profile_id: stateRow.profile_id,
         platform: 'instagram',
         connection_type: 'oauth',
@@ -208,6 +208,11 @@ serve(async (req) => {
         last_synced_at: new Date().toISOString(),
         ...data,
       }, { onConflict: 'profile_id,platform' });
+      if (saveErr) {
+        // The database allows each account on only one creator login (one_social_per_creator).
+        const reason = saveErr.message.includes('already_connected') ? 'already_connected' : 'save';
+        return Response.redirect(`${APP_DEEP_LINK}?status=error&reason=${reason}`, 302);
+      }
 
       await writeSnapshot(db, stateRow.profile_id, data);
       await syncCreatorFromVerified(db, stateRow.profile_id, 'instagram', data.username, data.follower_count);

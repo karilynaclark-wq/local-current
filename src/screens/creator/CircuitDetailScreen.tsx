@@ -253,7 +253,8 @@ export default function CircuitDetailScreen() {
   useEffect(() => {
     if (!['declined', 'expired'].includes(redemptionStatus ?? '')) return;
     supabase.from('circuits').select('*, business:businesses(business_name, address)')
-      .eq('is_active', true).neq('id', circuit.id).order('created_at', { ascending: false }).limit(3)
+      .eq('is_active', true).neq('id', circuit.id)
+      .or(`event_at.is.null,event_at.gte.${new Date().toISOString()}`).order('created_at', { ascending: false }).limit(3)
       .then(({ data }) => setOtherEvents((data ?? []) as Circuit[]));
   }, [redemptionStatus]);
 

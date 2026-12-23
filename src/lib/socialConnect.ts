@@ -54,9 +54,13 @@ export async function getConnections(): Promise<SocialConnection[]> {
 /**
  * Outcome of a connect attempt.
  * - 'account_type': Instagram rejected a personal (non-professional) account
+ * - 'already_connected': that account belongs to another creator login
  * - 'not_configured': the platform's app credentials aren't set up yet
  */
-export type ConnectResult = 'success' | 'cancel' | 'error' | 'account_type' | 'not_configured';
+export type ConnectResult = 'success' | 'cancel' | 'error' | 'account_type' | 'already_connected' | 'not_configured';
+
+export const alreadyConnectedMessage = (label: string) =>
+  `This ${label} is already connected to another Local Current account. Log in to that account, or disconnect ${label} there first.`;
 
 /**
  * Launch a platform's connect flow via its edge-function broker. On success
@@ -82,6 +86,7 @@ async function connectPlatform(platform: Platform): Promise<ConnectResult> {
   if (result.url.includes('status=success')) return 'success';
   if (result.url.includes('status=cancel')) return 'cancel';
   if (result.url.includes('reason=account_type')) return 'account_type';
+  if (result.url.includes('reason=already_connected')) return 'already_connected';
   return 'error';
 }
 

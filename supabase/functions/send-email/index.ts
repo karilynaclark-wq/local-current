@@ -71,7 +71,7 @@ async function creatorSignup(db: SupabaseClient, id: string) {
             ['Claim or ask.', 'Some events you claim instantly and get a code. On others, you say you\'re interested and the business picks who gets tickets.'],
             ['Grab your tickets.', 'Use your code, get added to the guest list, or get them by email, then confirm in the app.'],
             ['Go.', 'Bring your friends (if your tickets include them) and have fun.'],
-            ['Post.', 'Within 48 hours, share an honest video on TikTok or Instagram, tag the business, and add #localcurrentapp.'],
+            ['Post.', 'Within 48 hours, share an honest video on TikTok or Instagram, tag the business, and add #localcurrentapp. Then submit the link in the app.'],
           ]) +
           fine('One thing to know: bigger accounts see each event first, and every 2 hours it opens to the next group. Turn on notifications so you catch yours.') +
           btn('Browse events'),
@@ -170,7 +170,7 @@ async function claim(db: SupabaseClient, id: string) {
             'Post within 48 hours of the event.',
             uniq.length ? `Tag ${esc(uniq.join(' / '))}.` : `Tag ${esc(bizName)}.`,
             '15 to 60 seconds is the sweet spot: the place, the vibe, your honest take.',
-            "Add <strong>#LocalCurrentApp</strong> to your caption. This is how we know your post went live. If you don't include it, we and the business won't see it!",
+            "Add <strong>#LocalCurrentApp</strong> to your caption. Then <strong>submit your video's link in the app</strong> so the business can see it.",
           ]) +
           fine("Can't make it after all? Release your tickets in the app so another creator can go. No-shows and missing posts can get an account paused or banned (a real local business saved tickets for you, and no-shows have a real impact on them!), so please do give us a heads up.") +
           btn('View in the app', appLink(`event/${ci.id}`)),
@@ -552,7 +552,7 @@ async function sendTest(to: string) {
         ['Claim or ask.', 'Some events you claim instantly and get a code. On others, you say you\'re interested and the business picks who gets tickets.'],
         ['Grab your tickets.', 'Use your code, get added to the guest list, or get them by email, then confirm in the app.'],
         ['Go.', 'Bring your friends (if your tickets include them) and have fun.'],
-        ['Post.', 'Within 48 hours, share an honest video on TikTok or Instagram, tag the business, and add #localcurrentapp.'],
+        ['Post.', 'Within 48 hours, share an honest video on TikTok or Instagram, tag the business, and add #localcurrentapp. Then submit the link in the app.'],
       ]) + btn('Browse events'),
   }));
   await send(to, "[Test] You're going to Jazz Night! Your code is inside", layout({

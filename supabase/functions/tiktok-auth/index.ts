@@ -194,7 +194,7 @@ serve(async (req) => {
 
       const data = await fetchTikTokData(token.access_token);
 
-      await db.from('social_connections').upsert({
+      const { error: saveErr } = await db.from('social_connections').upsert({
         profile_id: stateRow.profile_id,
         platform: 'tiktok',
         connection_type: 'oauth',
@@ -207,6 +207,12 @@ serve(async (req) => {
         last_synced_at: new Date().toISOString(),
         ...data,
       }, { onConflict: 'profile_id,platform' });
+      if (saveErr) {
+        await db.from('oauth_states').delete().eq('state', state);
+        // The database allows each account on only one creator login (one_social_per_creator).
+        const reason = saveErr.message.includes('already_connected') ? 'already_connected' : 'save';
+        return Response.redirect(`${APP_DEEP_LINK}?status=error&reason=${reason}`, 302);
+      }
 
       await writeSnapshot(db, stateRow.profile_id, data);
       await syncCreatorFromVerified(db, stateRow.profile_id, 'tiktok', data.username, data.follower_count);

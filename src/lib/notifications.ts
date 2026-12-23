@@ -19,11 +19,6 @@ Notifications.setNotificationHandler({
  * Call once after the user is authenticated.
  */
 export async function registerForPushNotifications(prompt = true): Promise<string | null> {
-  if (!Device.isDevice) {
-    // Push tokens only work on real devices
-    return null;
-  }
-
   const { status: existing } = await Notifications.getPermissionsAsync();
   let finalStatus = existing;
 
@@ -36,6 +31,9 @@ export async function registerForPushNotifications(prompt = true): Promise<strin
   if (finalStatus !== 'granted') {
     return null;
   }
+
+  // Push tokens only work on real devices (the simulator can still show Apple's popup above)
+  if (!Device.isDevice) return null;
 
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync('default', {

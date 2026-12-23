@@ -101,7 +101,9 @@ export default function CreatorHomeScreen() {
       if (fetchError) throw fetchError;
       // "You pick" events leave Browse once their pick-by deadline passes
       // (unless this creator already asked — they still see it here).
+      // Past events leave Browse too, unless this creator is going (or went).
       setCircuits((data ?? []).filter((c: any) =>
+        !(c.event_at && new Date(c.event_at) < new Date() && !mapRef.current[c.id])).filter((c: any) =>
         !(c.approval_mode === 'manual' && c.request_deadline && new Date(c.request_deadline) < new Date())
         || !!mapRef.current[c.id]));
     } catch (e: any) {

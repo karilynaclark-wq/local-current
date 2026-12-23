@@ -5,7 +5,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, Modal, Alert } from 'react-native';
 import {
-  getConnections, connectTikTok, connectInstagram,
+  alreadyConnectedMessage, getConnections, connectTikTok, connectInstagram,
   type Platform, type ConnectResult,
 } from '../lib/socialConnect';
 import { trackEvent } from '../lib/analytics';
@@ -34,7 +34,9 @@ export default function RequireConnectionGate({ onConnected }: { onConnected?: (
       const result = await CONNECT[p].fn();
       trackEvent(result === 'success' ? 'social_connected' : 'social_connect_failed', { platform: p, reason: result, context: 'required_gate' });
       if (result === 'success') { await check(); onConnected?.(); }
-      else if (result === 'account_type') {
+      else if (result === 'already_connected') {
+        Alert.alert('Already connected', alreadyConnectedMessage(CONNECT[p].label));
+      } else if (result === 'account_type') {
         Alert.alert('Personal account', "Instagram only lets Business or Creator accounts connect. You can switch for free in Instagram: Settings → Account type and tools → Switch to professional account.");
       } else if (result !== 'cancel') {
         Alert.alert('Could not connect', `${CONNECT[p].label} connection failed. Please try again.`);
