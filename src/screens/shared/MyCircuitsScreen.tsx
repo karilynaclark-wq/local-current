@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   View, Text, FlatList, TouchableOpacity, StyleSheet,
   SafeAreaView, RefreshControl, ScrollView, Image, Linking,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { supabase } from '../../lib/supabase';
 import { countFilled, eventDateLabel, requestChipFor } from '../../types';
 import { C, F, R, S } from '../../theme';
@@ -87,10 +87,11 @@ export default function MyCircuitsScreen() {
   const [topCreators, setTopCreators] = useState<any[]>([]);
   const [refreshing, setRefreshing] = useState(false);
 
-  useEffect(() => { loadData(); }, []);
+  // Reload every time the screen is opened, so a just-published event shows up.
+  useFocusEffect(useCallback(() => { loadData(true); }, []));
 
-  async function loadData() {
-    setRefreshing(true);
+  async function loadData(quiet = false) {
+    if (!quiet) setRefreshing(true);
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) { setRefreshing(false); return; }
 
@@ -126,6 +127,7 @@ export default function MyCircuitsScreen() {
           .select('*, business:businesses(business_name)')
           .eq('is_active', true)
           .neq('business_id', biz.id)
+          .or(`event_at.is.null,event_at.gte.${new Date().toISOString()}`) // hide past events
           .order('created_at', { ascending: false });
         setOtherCircuits(others ?? []);
 
@@ -285,7 +287,7 @@ export default function MyCircuitsScreen() {
         renderItem={role === 'creator' ? renderCreatorItem : renderBusinessItem}
         contentContainerStyle={styles.list}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={loadData} tintColor={C.accent}/>
+          <RefreshControl refreshing={refreshing} onRefresh={() => loadData()} tintColor={C.accent}/>
         }
         ListHeaderComponent={role === 'business' ? (
           <View style={styles.myCircuitsHeader}>
