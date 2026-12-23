@@ -1,6 +1,6 @@
 // Edge Function: notify-new-circuit
 // Push notifications for new currents, staged by follower tier: larger accounts
-// get first access and each smaller tier opens 24h later (same schedule as
+// get first access and each smaller tier opens 2 hours later (same schedule as
 // src/lib/eligibility.ts currentThreshold and the claim_current RPC).
 //
 // Two modes:
@@ -16,7 +16,7 @@ import { createClient, SupabaseClient } from 'https://esm.sh/@supabase/supabase-
 import { layout, hi, p, b, esc, btn, card, recipient, once, send, prefsFooter, appLink } from '../_shared/email.ts';
 
 const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
-const DAY = 86_400_000;
+const TIER_STEP_MS = 2 * 3_600_000;
 
 // Keep in sync with MIN_FOLLOWER_OPTIONS in src/lib/eligibility.ts.
 const STAGES = [150_000, 100_000, 50_000, 25_000, 10_000, 5_000, 0];
@@ -27,8 +27,14 @@ const TIER_FLOOR: Record<string, number> = {
 function currentThreshold(min: number, createdAt: string): number {
   const stages = STAGES.filter((v) => v >= min);
   if (!stages.length) return min;
-  const days = Math.floor((Date.now() - new Date(createdAt).getTime()) / DAY);
-  return stages[Math.min(Math.max(days, 0), stages.length - 1)];
+  const steps = Math.floor((Date.now() - new Date(createdAt).getTime()) / TIER_STEP_MS);
+  return stages[Math.min(Math.max(steps, 0), stages.length - 1)];
+}
+
+/** 9pm to 9am in Chicago: hold alerts. The first run after 9am sends everything that opened overnight. */
+function isQuietHours(now = new Date()): boolean {
+  const hour = Number(now.toLocaleString('en-US', { hour: 'numeric', hourCycle: 'h23', timeZone: 'America/Chicago' }));
+  return hour >= 21 || hour < 9;
 }
 
 const json = (body: unknown, status = 200) =>
@@ -191,6 +197,7 @@ serve(async (req) => {
     const cronSecret = Deno.env.get('CRON_SECRET');
     if (req.headers.get('x-cron-secret')) {
       if (!cronSecret || req.headers.get('x-cron-secret') !== cronSecret) return json({ error: 'Forbidden' }, 403);
+      if (isQuietHours()) return json({ sent: 0, quiet: true });
       const { data: circuits } = await db
         .from('circuits')
         .select(CIRCUIT_FIELDS)
@@ -200,9 +207,12 @@ serve(async (req) => {
       for (const c of circuits ?? []) {
         // Events usually have no date now; skip only ones whose date has passed.
         if (c.event_at && new Date(c.event_at).getTime() < Date.now()) continue;
-        // "I'll pick them" events are announced once, to everyone who qualifies.
-        if ((c as any).approval_mode === 'manual') continue;
-        const threshold = currentThreshold(c.min_followers, c.created_at);
+        // "I'll pick them" events are announced once, to everyone who qualifies
+        // (here only if they were published during quiet hours).
+        const manual = (c as any).approval_mode === 'manual';
+        if (manual && (c.notified_threshold != null
+          || ((c as any).request_deadline && new Date((c as any).request_deadline).getTime() < Date.now()))) continue;
+        const threshold = manual ? c.min_followers : currentThreshold(c.min_followers, c.created_at);
         if (c.notified_threshold != null && threshold >= c.notified_threshold) continue;
         // null = the publish-time announcement never went out; send it now.
         sent += await notifyBand(db, c, threshold, c.notified_threshold, c.notified_threshold != null);
@@ -226,6 +236,8 @@ serve(async (req) => {
     const { data: circuit } = await db.from('circuits').select(CIRCUIT_FIELDS).eq('id', circuitId).single();
     if (!circuit || (circuit as any).business?.profile_id !== user.id) return json({ error: 'Not allowed' }, 403);
     if (circuit.notified_threshold != null) return json({ sent: 0 }); // already announced
+    // Leaves notified_threshold empty, so the morning run announces it.
+    if (isQuietHours() && circuit.min_followers != null) return json({ sent: 0, quiet: true });
 
     const min = circuit.min_followers ?? 0;
     // "I'll pick them" events: tell every creator who meets the minimum at once (no tiers).

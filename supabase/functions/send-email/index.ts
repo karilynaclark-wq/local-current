@@ -73,7 +73,7 @@ async function creatorSignup(db: SupabaseClient, id: string) {
             ['Go.', 'Bring your friends (if your tickets include them) and have fun.'],
             ['Post.', 'Within 48 hours, share an honest video on TikTok or Instagram, tag the business, and add #localcurrentapp.'],
           ]) +
-          fine('One thing to know: bigger accounts see each event first, and every 24 hours it opens to the next group. Turn on notifications so you catch yours.') +
+          fine('One thing to know: bigger accounts see each event first, and every 2 hours it opens to the next group. Turn on notifications so you catch yours.') +
           btn('Browse events'),
       }));
     }
@@ -134,8 +134,8 @@ async function currentPosted(db: SupabaseClient, id: string) {
     body: hi(`${esc(ci.title)} is live${manual ? '!' : '.'}`) +
       (manual ? '' : p(`Hi ${esc(r.first)}, here's what to expect:`)) +
       (manual ? p("We'll notify you when creators say they're interested.") : ul([
-        top > min ? `<strong>Today:</strong> creators with the biggest followings (${compact(top)}+) see it first.` : '<strong>Today:</strong> every eligible creator can see it.',
-        ...(top > min ? [`<strong>Every 24 hours:</strong> it opens to the next group, down to your minimum (${compact(min)}).`] : []),
+        top > min ? `<strong>First:</strong> creators with the biggest followings (${compact(top)}+) see it first.` : '<strong>Today:</strong> every eligible creator can see it.',
+        ...(top > min ? [`<strong>Every 2 hours:</strong> it opens to the next group, down to your minimum (${compact(min)}).`] : []),
         '<strong>As creators claim:</strong> we\'ll email you who\'s coming.',
         '<strong>After the event:</strong> creators post within 48 hours, and we\'ll send you their videos and results.',
       ])) +

@@ -43,14 +43,16 @@ export function creatorFollowerCounts(
 
 /**
  * Threshold currently open for a min_followers current: larger accounts get
- * first access, stepping down one option every 24h until the minimum.
+ * first access, stepping down one option every 2 hours until the minimum.
+ * Keep in sync with current_tier_threshold (SQL) and notify-new-circuit.
  */
+const TIER_STEP_MS = 2 * 3_600_000;
 function currentThreshold(min: number, createdAt: string | undefined): number {
   const stages = MIN_FOLLOWER_OPTIONS.map(o => o.value).filter(v => v >= min).sort((a, b) => b - a);
   if (stages.length === 0) return min;
   const created = createdAt ? new Date(createdAt).getTime() : Date.now();
-  const days = Math.floor((Date.now() - created) / 86_400_000);
-  return stages[Math.min(days, stages.length - 1)];
+  const steps = Math.floor((Date.now() - created) / TIER_STEP_MS);
+  return stages[Math.min(Math.max(steps, 0), stages.length - 1)];
 }
 
 /** Median views per platform over the last 30 days (fewer than 3 videos counts as 0). */
@@ -86,7 +88,7 @@ const FOLLOWER_TIER_ORDER = [
 /**
  * Returns the subset of the given follower ranges that are currently unlocked
  * based on time since creation. The largest tier is available immediately;
- * each subsequent tier unlocks every 24 hours.
+ * each subsequent tier unlocks every 2 hours.
  */
 function unlockedFrom(ranges: string[], createdAt: string | undefined): string[] {
   if (ranges.length === 0) return [];
@@ -94,8 +96,7 @@ function unlockedFrom(ranges: string[], createdAt: string | undefined): string[]
     (a, b) => FOLLOWER_TIER_ORDER.indexOf(a) - FOLLOWER_TIER_ORDER.indexOf(b)
   );
   const created = createdAt ? new Date(createdAt).getTime() : Date.now();
-  const hoursElapsed = (Date.now() - created) / (1000 * 60 * 60);
-  const tiersUnlocked = Math.floor(hoursElapsed / 24) + 1;
+  const tiersUnlocked = Math.floor((Date.now() - created) / TIER_STEP_MS) + 1;
   return sorted.slice(0, tiersUnlocked);
 }
 
