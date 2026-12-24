@@ -12,7 +12,7 @@ import { Icon } from '../../components/Icon';
 import { chicagoOnDay } from '../../lib/time';
 import DatePicker from '../../components/DatePicker';
 import DateTimePicker from '@react-native-community/datetimepicker';
-import { MIN_FOLLOWER_OPTIONS, minFollowersLabel } from '../../lib/eligibility';
+import { MIN_FOLLOWER_OPTIONS, MIN_VIEW_OPTIONS, minFollowersLabel } from '../../lib/eligibility';
 
 const FOLLOWER_RANGES = ['Under 1K', '1K–5K', '5K–10K', '10K–50K', '50K–100K', '100K+'];
 
@@ -70,16 +70,6 @@ const modalStyles = StyleSheet.create({
 
 const MAX_DATES = 10;
 const MAX_TICKETS = 10;
-const MIN_VIEW_OPTIONS = [
-  { label: 'Any', value: 0 },
-  { label: '500+', value: 500 },
-  { label: '1K+', value: 1_000 },
-  { label: '5K+', value: 5_000 },
-  { label: '10K+', value: 10_000 },
-  { label: '25K+', value: 25_000 },
-  { label: '50K+', value: 50_000 },
-];
-const FOLLOWING_OPTIONS = MIN_FOLLOWER_OPTIONS.map(o => (o.value === 0 ? { ...o, label: 'Any size' } : o));
 type PlatformChoice = 'tiktok' | 'instagram' | 'either' | 'both';
 const PLATFORM_LABEL: Record<PlatformChoice, string> = { tiktok: 'TikTok only', instagram: 'Instagram only', either: 'Either', both: 'Both' };
 
@@ -118,9 +108,15 @@ export default function CreateCircuitScreen() {
   const [costs, setCosts] = useState('');
 
   // Step 2: who
-  const [minFollowing, setMinFollowing] = useState<number>(5_000);
+  // One or the other: median views (default) or follower count. The one not chosen
+  // keeps its pick in case they switch back, but is never saved.
+  const [criteria, setCriteria] = useState<'views' | 'followers'>('views');
+  const [showMedianInfo, setShowMedianInfo] = useState(false);
+  const [followingPick, setFollowingPick] = useState<number>(0);
+  const minFollowing = criteria === 'followers' ? followingPick : 0;
   const [showMinPicker, setShowMinPicker] = useState(false);
-  const [minViews, setMinViews] = useState<number>(0);
+  const [viewsPick, setViewsPick] = useState<number>(0);
+  const minViews = criteria === 'views' ? viewsPick : 0;
   const [showViewsPicker, setShowViewsPicker] = useState(false);
   const [platform, setPlatform] = useState<PlatformChoice | null>(null);
 
@@ -229,7 +225,7 @@ export default function CreateCircuitScreen() {
         max_redemptions: creatorCount,
         guest_count: ticketsPer - 1,
         min_followers: minFollowing,
-        min_median_views: minViews || null,
+        min_median_views: criteria === 'views' ? minViews : null, // 0 = any, still views-based
         starts_at: new Date().toISOString().split('T')[0],
         expires_at: null, // stays open until every spot is claimed or the business pauses it
         is_active: true,
@@ -256,6 +252,7 @@ export default function CreateCircuitScreen() {
         tickets_per_creator: ticketsPer,
         max_redemptions: creatorCount,
         date_count: iso.length,
+        criteria,
         min_followers: minFollowing,
         min_median_views: minViews,
         required_platform: platform,
@@ -296,7 +293,7 @@ export default function CreateCircuitScreen() {
   const platformText = platform === 'tiktok' ? 'TikTok' : platform === 'instagram' ? 'Instagram'
     : platform === 'both' ? 'TikTok and Instagram' : 'TikTok or Instagram';
   const nextSteps = approvalMode === 'instant' ? [
-    'We notify eligible creators, starting with the largest accounts.',
+    criteria === 'views' ? 'We notify eligible creators, starting with the highest median views.' : 'We notify eligible creators, starting with the largest accounts.',
     dates.length > 1 ? 'Creators claim a code and pick their date.' : 'Creators claim a code.',
     "After the event, they post and submit their video in the app. You'll see views as they come in.",
   ] : [
@@ -405,38 +402,57 @@ export default function CreateCircuitScreen() {
           {/* ── STEP 2: who ── */}
           {step === 2 && (
             <>
-              <Text style={styles.label}>Creators with a following of at least</Text>
-              <TouchableOpacity style={styles.picker} onPress={() => setShowMinPicker(v => !v)}>
-                <Text style={styles.pickerValue}>{FOLLOWING_OPTIONS.find(o => o.value === minFollowing)?.label ?? minFollowersLabel(minFollowing)}</Text>
-                <Icon name="chevron-down" size={18} color={C.inkSoft} />
-              </TouchableOpacity>
-              {showMinPicker && (
-                <View style={[styles.pickerDropdown, { marginTop: -16, marginBottom: 20 }]}>
-                  {FOLLOWING_OPTIONS.map(opt => (
-                    <TouchableOpacity key={opt.label} style={[styles.pickerOption, minFollowing === opt.value && styles.pickerOptionSelected]}
-                      onPress={() => { setMinFollowing(opt.value); setShowMinPicker(false); }}>
-                      <Text style={[styles.pickerOptionText, minFollowing === opt.value && styles.pickerOptionTextSelected]}>{opt.label}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
+              {criteria === 'views' ? (
+                <>
+                  <Text style={styles.label}>Creators with median views of at least</Text>
+                  <TouchableOpacity onPress={() => setShowMedianInfo(true)} style={styles.infoLink} hitSlop={{ top: 8, bottom: 8 }} accessibilityRole="button">
+                    <Text style={styles.infoLinkText}>What are median views?</Text>
+                    <Icon name="chevron-right" size={13} color={C.accent} />
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.picker} onPress={() => setShowViewsPicker(v => !v)}>
+                    <Text style={styles.pickerValue}>{MIN_VIEW_OPTIONS.find(o => o.value === minViews)?.label}</Text>
+                    <Icon name="chevron-down" size={18} color={C.inkSoft} />
+                  </TouchableOpacity>
+                  {showViewsPicker && (
+                    <View style={[styles.pickerDropdown, { marginTop: -16, marginBottom: 20 }]}>
+                      {MIN_VIEW_OPTIONS.map(opt => (
+                        <TouchableOpacity key={opt.label} style={[styles.pickerOption, minViews === opt.value && styles.pickerOptionSelected]}
+                          onPress={() => { setViewsPick(opt.value); setShowViewsPicker(false); }}>
+                          <Text style={[styles.pickerOptionText, minViews === opt.value && styles.pickerOptionTextSelected]}>{opt.label}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  )}
+                </>
+              ) : (
+                <>
+                  <Text style={styles.label}>Creators with a following of at least</Text>
+                  <TouchableOpacity style={styles.picker} onPress={() => setShowMinPicker(v => !v)}>
+                    <Text style={styles.pickerValue}>{minFollowersLabel(minFollowing)}</Text>
+                    <Icon name="chevron-down" size={18} color={C.inkSoft} />
+                  </TouchableOpacity>
+                  {showMinPicker && (
+                    <View style={[styles.pickerDropdown, { marginTop: -16, marginBottom: 20 }]}>
+                      {MIN_FOLLOWER_OPTIONS.map(opt => (
+                        <TouchableOpacity key={opt.label} style={[styles.pickerOption, minFollowing === opt.value && styles.pickerOptionSelected]}
+                          onPress={() => { setFollowingPick(opt.value); setShowMinPicker(false); }}>
+                          <Text style={[styles.pickerOptionText, minFollowing === opt.value && styles.pickerOptionTextSelected]}>{opt.label}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  )}
+                </>
               )}
-
-              <Text style={styles.label}>Creators with median views of at least</Text>
-              <Text style={styles.hint}>Their typical video over the last 30 days.</Text>
-              <TouchableOpacity style={styles.picker} onPress={() => setShowViewsPicker(v => !v)}>
-                <Text style={styles.pickerValue}>{MIN_VIEW_OPTIONS.find(o => o.value === minViews)?.label}</Text>
-                <Icon name="chevron-down" size={18} color={C.inkSoft} />
+              <TouchableOpacity style={styles.switchLink} hitSlop={{ top: 8, bottom: 8 }} accessibilityRole="button"
+                onPress={() => { setCriteria(criteria === 'views' ? 'followers' : 'views'); setShowMinPicker(false); setShowViewsPicker(false); }}>
+                <Text style={styles.infoLinkText}>{criteria === 'views' ? 'Or choose based on follower count' : 'Or choose based on median views'}</Text>
               </TouchableOpacity>
-              {showViewsPicker && (
-                <View style={[styles.pickerDropdown, { marginTop: -16, marginBottom: 20 }]}>
-                  {MIN_VIEW_OPTIONS.map(opt => (
-                    <TouchableOpacity key={opt.label} style={[styles.pickerOption, minViews === opt.value && styles.pickerOptionSelected]}
-                      onPress={() => { setMinViews(opt.value); setShowViewsPicker(false); }}>
-                      <Text style={[styles.pickerOptionText, minViews === opt.value && styles.pickerOptionTextSelected]}>{opt.label}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              )}
+              <InfoModal
+                visible={showMedianInfo}
+                title="What are median views?"
+                body={"Half of a creator's videos from the last 30 days got more views than this, and half got fewer.\n\nWe use this over followers because it gives you a better sense of how many views your video could get."}
+                onClose={() => setShowMedianInfo(false)}
+              />
 
               <View style={styles.costBox}>
                 <Text style={styles.costNote}>Reminder: creators on Local Current are local to Chicago.</Text>
@@ -527,8 +543,7 @@ export default function CreateCircuitScreen() {
             <>
               {reviewRow(<><B>{title.trim()}</B>: {sortedDates.map(fmtDate).join(', ')}</>, 1)}
               {reviewRow(<>Each creator gets <B>{ticketsPer} {ticketsPer === 1 ? 'ticket' : 'tickets'}</B>. Creators pay for: <B>{hasCosts ? costs.trim() : 'nothing'}</B>.</>, 1)}
-              {reviewRow(<>Creators with <B>{minFollowing === 0 ? 'any size following' : `${minFollowersLabel(minFollowing)} followers`}</B>
-                {minViews ? <> and <B>{kLabel(minViews)}+ median views</B></> : null}, posting on <B>{platformText}</B>.</>, 2)}
+              {reviewRow(<>Creators with <B>{minViews ? `${kLabel(minViews)}+ median views` : minFollowing ? `${minFollowersLabel(minFollowing)} followers` : criteria === 'views' ? 'any number of views' : 'any size following'}</B>, posting on <B>{platformText}</B>.</>, 2)}
               {reviewRow(approvalMode === 'instant'
                 ? <><B>We'll handle it:</B> {creatorCount} {creatorCount === 1 ? 'creator' : 'creators'} can claim right away with {codeMode === 'shared' ? <>your code <B>{sharedCode.trim()}</B></> : 'your codes'}.</>
                 : <><B>You'll pick:</B> interest closes {deadline ? fmtDay(deadline) : ''}, and you pick by {reviewBy ? fmtDay(reviewBy) : ''}.</>, 3)}
@@ -637,6 +652,9 @@ const styles = StyleSheet.create({
   costNote: { fontFamily: F.body, fontSize: 12, color: C.inkSoft, marginTop: 2 },
   req: { color: C.accent },
   labelGap: { marginTop: 22 },
+  infoLink: { flexDirection: 'row', alignItems: 'center', gap: 3, alignSelf: 'flex-start', marginBottom: 10 },
+  infoLinkText: { fontFamily: F.bodySemi, fontSize: 13, color: C.accent },
+  switchLink: { alignSelf: 'flex-start', marginTop: -6, marginBottom: 22 },
   platformLink: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: -6 },
   platformLinkText: { fontFamily: F.bodyMedium, fontSize: 13, color: C.accent },
   platformCard: {

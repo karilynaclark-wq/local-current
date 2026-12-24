@@ -17,7 +17,7 @@ import DatePicker from '../../components/DatePicker';
 import { RatingModal, Stars } from '../../components/Reviews';
 import { notifyUser } from '../../lib/notifications';
 import { trackEvent } from '../../lib/analytics';
-import { isEligibleForCircuit, currentlyEligibleRanges, creatorFollowersByPlatform, eligibilityStatus, creatorFollowerCounts, minFollowersLabel, type PlatformCountMap , fetchMyMedians } from '../../lib/eligibility';
+import { isEligibleForCircuit, currentlyEligibleRanges, creatorFollowersByPlatform, eligibilityStatus, creatorFollowerCounts, minFollowersLabel, minViewsLabel, usesViewsCriteria, type PlatformCountMap, type PlatformMedianMap, fetchMyMedians } from '../../lib/eligibility';
 import { getConnections } from '../../lib/socialConnect';
 
 function useCountdown(target: string | null) {
@@ -140,6 +140,7 @@ export default function CircuitDetailScreen() {
   const [creatorFollowerRange, setCreatorFollowerRange] = useState<string | null>(null);
   const [creatorFollowers, setCreatorFollowers] = useState<{ tiktok?: string; instagram?: string }>({});
   const [creatorCounts, setCreatorCounts] = useState<PlatformCountMap>({});
+  const [creatorMedians, setCreatorMedians] = useState<PlatformMedianMap>({});
   const [showReqModal, setShowReqModal] = useState(false);
   // The ticket code handed out on claim (older claims: free-text access details).
   const [accessDetails, setAccessDetails] = useState<string | null>(null);
@@ -325,8 +326,9 @@ export default function CircuitDetailScreen() {
                 setCreatorNiches(niches);
                 const counts = creatorFollowerCounts(followers, await getConnections().catch(() => []));
                 setCreatorCounts(counts);
-                const medians = (circuit.min_median_views || circuit.required_platform === 'both')
+                const medians = (circuit.min_median_views != null || circuit.required_platform === 'both')
                   ? await fetchMyMedians(creator.id).catch(() => ({})) : {};
+                setCreatorMedians(medians);
                 setEligible(isEligibleForCircuit(circuit, range, niches, followers, counts, medians));
                 setEligStatus(eligibilityStatus(circuit, range, niches, followers, counts, medians));
               });
@@ -656,8 +658,8 @@ export default function CircuitDetailScreen() {
                   </Text>
                 )}
                 {[
-                  effectiveMin != null ? (effectiveMin === 0 ? 'Any following' : `${minFollowersLabel(effectiveMin)} followers`) : null,
-                  circuit.min_median_views ? `${circuit.min_median_views >= 1000 ? `${circuit.min_median_views / 1000}K` : circuit.min_median_views}+ median views` : null,
+                  effectiveMin != null && !usesViewsCriteria(circuit) ? (effectiveMin === 0 ? 'Any following' : `${minFollowersLabel(effectiveMin)} followers`) : null,
+                  circuit.min_median_views ? `${minViewsLabel(circuit.min_median_views)} median views` : usesViewsCriteria(circuit) ? 'Any number of views' : null,
                   postOnLabel ? `Post on ${postOnLabel}` : null,
                   circuit.max_redemptions != null ? `Only ${circuit.max_redemptions} creators get in` : null,
                   isManual && isRecurring ? 'Multiple dates' : null,
@@ -1022,8 +1024,8 @@ export default function CircuitDetailScreen() {
           </View>
         ) : eligStatus === 'soon' ? (
           <View style={styles.ineligibleNote}>
-            <Text style={styles.ineligibleText}>Opening to your follower tier soon</Text>
-            <Text style={styles.ineligibleSub}>This current opens to larger accounts first, then expands to your tier. Check back soon!</Text>
+            <Text style={styles.ineligibleText}>{usesViewsCriteria(circuit) ? 'Opening to you soon' : 'Opening to your follower tier soon'}</Text>
+            <Text style={styles.ineligibleSub}>{usesViewsCriteria(circuit) ? 'This current opens to creators with the highest median views first, then to the next group every 2 hours. Check back soon!' : 'This current opens to larger accounts first, then expands to your tier. Check back soon!'}</Text>
           </View>
         ) : eligible === false ? (
           <View style={styles.ineligibleNote}>
@@ -1241,7 +1243,25 @@ export default function CircuitDetailScreen() {
             {pfKeys.length > 1 && (
               <Text style={styles.eitherNote}>You only need to qualify on one platform.</Text>
             )}
-            {effectiveMin != null ? (
+            {circuit.min_median_views || usesViewsCriteria(circuit) ? (pfKeys.length ? pfKeys : (['tiktok', 'instagram'] as const)).map(p => {
+              const mine = creatorMedians[p] ?? 0;
+              const met = creatorCounts[p] != null && mine >= circuit.min_median_views!;
+              return (
+                <View key={`views-${p}`} style={styles.requirementRow}>
+                  <View style={styles.requirementLabelRow}>
+                    <Text style={styles.requirementLabel}>{p === 'tiktok' ? 'TIKTOK' : 'INSTAGRAM'} MEDIAN VIEWS</Text>
+                    <Text style={met ? styles.requirementMet : styles.requirementUnmet}>
+                      {creatorCounts[p] == null ? `✗ You're not on ${p === 'tiktok' ? 'TikTok' : 'Instagram'}`
+                        : mine || met ? `${met ? '✓' : '✗'} You have ${mine.toLocaleString()}` : '✗ Not enough recent videos'}
+                    </Text>
+                  </View>
+                  <View style={styles.chipRow}>
+                    <View style={styles.chip}><Text style={styles.chipText}>{minViewsLabel(circuit.min_median_views!)}</Text></View>
+                  </View>
+                </View>
+              );
+            }) : null}
+            {usesViewsCriteria(circuit) ? null : effectiveMin != null ? (
               (pfKeys.length ? pfKeys : (['tiktok', 'instagram'] as const)).map(p => {
                 const count = creatorCounts[p];
                 const met = count != null && count >= effectiveMin;

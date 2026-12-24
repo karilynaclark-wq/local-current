@@ -3,7 +3,7 @@ import { Circuit } from '../types';
 // ── Numeric minimum-following model (circuits.min_followers) ────────────────
 /** Minimum-following choices offered to businesses, largest last. */
 export const MIN_FOLLOWER_OPTIONS = [
-  { label: 'Under 1K', value: 0 },
+  { label: 'Any size', value: 0 },
   { label: '5K+', value: 5_000 },
   { label: '10K+', value: 10_000 },
   { label: '25K+', value: 25_000 },
@@ -14,6 +14,29 @@ export const MIN_FOLLOWER_OPTIONS = [
 
 export function minFollowersLabel(n: number): string {
   return MIN_FOLLOWER_OPTIONS.find(o => o.value === n)?.label ?? `${Math.round(n / 1000)}K+`;
+}
+
+/** Minimum median-views choices offered to businesses, largest last. */
+export const MIN_VIEW_OPTIONS = [
+  { label: 'Any', value: 0 },
+  { label: '500+', value: 500 },
+  { label: '1K+', value: 1_000 },
+  { label: '5K+', value: 5_000 },
+  { label: '10K+', value: 10_000 },
+  { label: '25K+', value: 25_000 },
+  { label: '50K+', value: 50_000 },
+];
+
+export function minViewsLabel(n: number): string {
+  return MIN_VIEW_OPTIONS.find(o => o.value === n)?.label ?? `${n.toLocaleString()}+`;
+}
+
+/**
+ * Views-based when a median-views minimum is set (0 = any) and there's no follower
+ * minimum. Keep in sync with uses_views_criteria (SQL) and notify-new-circuit.
+ */
+export function usesViewsCriteria(c: { min_median_views?: number | null; min_followers?: number | null }): boolean {
+  return c.min_median_views != null && !c.min_followers;
 }
 
 /** Lower bound of a self-reported tier, used when there's no verified count. */
@@ -42,13 +65,13 @@ export function creatorFollowerCounts(
 }
 
 /**
- * Threshold currently open for a min_followers current: larger accounts get
- * first access, stepping down one option every 2 hours until the minimum.
- * Keep in sync with current_tier_threshold (SQL) and notify-new-circuit.
+ * Threshold currently open for a current, in followers or median views (whichever
+ * the business chose): the highest group gets first access, stepping down one option every 2 hours until the minimum.
+ * Keep in sync with current_tier_threshold / current_views_threshold (SQL) and notify-new-circuit.
  */
 const TIER_STEP_MS = 2 * 3_600_000;
-function currentThreshold(min: number, createdAt: string | undefined): number {
-  const stages = MIN_FOLLOWER_OPTIONS.map(o => o.value).filter(v => v >= min).sort((a, b) => b - a);
+function currentThreshold(options: { value: number }[], min: number, createdAt: string | undefined): number {
+  const stages = options.map(o => o.value).filter(v => v >= min).sort((a, b) => b - a);
   if (stages.length === 0) return min;
   const created = createdAt ? new Date(createdAt).getTime() : Date.now();
   const steps = Math.floor((Date.now() - created) / TIER_STEP_MS);
@@ -71,9 +94,13 @@ function numericStatus(circuit: Circuit, counts: PlatformCountMap, medians?: Pla
     return minViews <= 0 || (medians?.[p as 'tiktok' | 'instagram'] ?? 0) >= minViews;
   });
   if (circuit.required_platform === 'both' ? ok.length < 2 : ok.length === 0) return 'no';
-  const best = Math.max(...ok.map(p => counts[p as 'tiktok' | 'instagram'] as number));
   if ((circuit as any).approval_mode === 'manual') return 'eligible'; // no tiered rollout
-  return best >= currentThreshold(min, circuit.created_at) ? 'eligible' : 'soon';
+  if (usesViewsCriteria(circuit)) {
+    const bestViews = Math.max(...ok.map(p => medians?.[p as 'tiktok' | 'instagram'] ?? 0));
+    return bestViews >= currentThreshold(MIN_VIEW_OPTIONS, minViews, circuit.created_at) ? 'eligible' : 'soon';
+  }
+  const best = Math.max(...ok.map(p => counts[p as 'tiktok' | 'instagram'] as number));
+  return best >= currentThreshold(MIN_FOLLOWER_OPTIONS, min, circuit.created_at) ? 'eligible' : 'soon';
 }
 
 const FOLLOWER_TIER_ORDER = [

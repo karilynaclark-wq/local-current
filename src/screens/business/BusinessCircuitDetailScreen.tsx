@@ -8,7 +8,7 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { supabase } from '../../lib/supabase';
 import { trackEvent } from '../../lib/analytics';
 import { Circuit, Post, FILLED_STATUSES } from '../../types';
-import { minFollowersLabel } from '../../lib/eligibility';
+import { minFollowersLabel, minViewsLabel, usesViewsCriteria } from '../../lib/eligibility';
 import { C, F, R, S } from '../../theme';
 import PostStats, { hasPostStats } from '../../components/PostStats';
 import { Icon, SocialIcon } from '../../components/Icon';
@@ -426,8 +426,8 @@ export default function BusinessCircuitDetailScreen() {
                 return (
                   <>
                     <View style={styles.detailRow}>
-                      <Text style={styles.detailLabel}>Minimum following</Text>
-                      <Text style={styles.detailValue}>{minFollowersLabel(min)}</Text>
+                      <Text style={styles.detailLabel}>{usesViewsCriteria(circuit) ? 'Minimum median views' : 'Minimum following'}</Text>
+                      <Text style={styles.detailValue}>{usesViewsCriteria(circuit) ? minViewsLabel(circuit.min_median_views!) : minFollowersLabel(min)}</Text>
                     </View>
                     {platform && (
                       <View style={styles.detailRow}>

@@ -1,6 +1,7 @@
 // Edge Function: notify-new-circuit
-// Push notifications for new currents, staged by follower tier: larger accounts
-// get first access and each smaller tier opens 2 hours later (same schedule as
+// Push notifications for new currents, staged by whichever minimum the business
+// chose (followers or median views): the highest group gets first access and each
+// lower group opens 2 hours later (same schedule as
 // src/lib/eligibility.ts currentThreshold and the claim_current RPC).
 //
 // Two modes:
@@ -8,7 +9,7 @@
 //    creators whose tier is open now.
 //  - Hourly cron (x-cron-secret header): for every live current, notifies the
 //    creators whose tier opened since the last run.
-// circuits.notified_threshold records the lowest follower count already
+// circuits.notified_threshold records the lowest count (followers or views) already
 // notified, so nobody is notified twice. Push tokens never leave the server.
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
@@ -20,12 +21,22 @@ const TIER_STEP_MS = 2 * 3_600_000;
 
 // Keep in sync with MIN_FOLLOWER_OPTIONS in src/lib/eligibility.ts.
 const STAGES = [150_000, 100_000, 50_000, 25_000, 10_000, 5_000, 0];
+// Keep in sync with MIN_VIEW_OPTIONS in src/lib/eligibility.ts.
+const VIEW_STAGES = [50_000, 25_000, 10_000, 5_000, 1_000, 500, 0];
 const TIER_FLOOR: Record<string, number> = {
   'Under 1K': 0, '1K–5K': 1000, '5K–10K': 5000, '10K–50K': 10000, '50K–100K': 50000, '100K+': 100000,
 };
 
-function currentThreshold(min: number, createdAt: string): number {
-  const stages = STAGES.filter((v) => v >= min);
+/** Views-based when a views minimum is set (0 = any) and there's no follower minimum. */
+const usesViews = (c: any): boolean => c.min_median_views != null && !c.min_followers;
+
+/** The chosen minimum, in followers or views. */
+const minimumOf = (c: any): number => (usesViews(c) ? c.min_median_views : c.min_followers ?? 0);
+
+function currentThreshold(c: any): number {
+  const min = minimumOf(c);
+  const createdAt: string = c.created_at;
+  const stages = (usesViews(c) ? VIEW_STAGES : STAGES).filter((v) => v >= min);
   if (!stages.length) return min;
   const steps = Math.floor((Date.now() - new Date(createdAt).getTime()) / TIER_STEP_MS);
   return stages[Math.min(Math.max(steps, 0), stages.length - 1)];
@@ -81,7 +92,14 @@ async function notifyBand(db: SupabaseClient, circuit: any, from: number, below:
 
   // Median-views minimum or "both" platforms: only creators the database says qualify.
   let allowed: Set<string> | null = null;
-  if (circuit.min_median_views || circuit.required_platform === 'both') {
+  const bestViews = new Map<string, number>();
+  if (usesViews(circuit)) {
+    const { data, error } = await db.rpc('eligible_creator_views', { p_circuit_id: circuit.id });
+    // Throw so notified_threshold isn't saved and the next run tries again.
+    if (error) throw new Error(`eligible_creator_views: ${error.message}`);
+    for (const r of (data ?? []) as any[]) bestViews.set(r.creator_id, r.best_views ?? 0);
+    allowed = new Set(bestViews.keys());
+  } else if (circuit.min_median_views || circuit.required_platform === 'both') {
     const { data: ids } = await db.rpc('eligible_creator_ids', { p_circuit_id: circuit.id });
     allowed = new Set(((ids ?? []) as any[]).map((r) => (typeof r === 'string' ? r : r.eligible_creator_ids ?? r.id)));
   }
@@ -91,7 +109,7 @@ async function notifyBand(db: SupabaseClient, circuit: any, from: number, below:
     .filter((c) => {
       if (claimedIds.has(c.id)) return false;
       if (allowed && !allowed.has(c.id)) return false;
-      const n = bestCount(c, verified, circuit.required_platform ?? 'either');
+      const n = usesViews(circuit) ? bestViews.get(c.id) : bestCount(c, verified, circuit.required_platform ?? 'either');
       if (n == null || n < from || (below != null && n >= below)) return false;
       if (niches.length > 0) {
         const mine: string[] = c.niche ? c.niche.split(',').map((x: string) => x.trim()) : [];
@@ -139,7 +157,7 @@ async function notifyBand(db: SupabaseClient, circuit: any, from: number, below:
               btn("I'm interested", appLink(`event/${circuit.id}`))
             : p(`Only ${spots} creators get in, and it's first come, first served. If you want it, grab it.`) +
               btn('Claim tickets', appLink(`event/${circuit.id}`))),
-        footer: await prefsFooter("You're getting this because events are open to your tier.", c.profile_id),
+        footer: await prefsFooter("You're getting this because this event is open to you.", c.profile_id),
       }));
     } catch (e) { console.error('email 03', e); }
   }
@@ -212,7 +230,7 @@ serve(async (req) => {
         const manual = (c as any).approval_mode === 'manual';
         if (manual && (c.notified_threshold != null
           || ((c as any).request_deadline && new Date((c as any).request_deadline).getTime() < Date.now()))) continue;
-        const threshold = manual ? c.min_followers : currentThreshold(c.min_followers, c.created_at);
+        const threshold = manual ? minimumOf(c) : currentThreshold(c);
         if (c.notified_threshold != null && threshold >= c.notified_threshold) continue;
         // null = the publish-time announcement never went out; send it now.
         sent += await notifyBand(db, c, threshold, c.notified_threshold, c.notified_threshold != null);
@@ -239,9 +257,8 @@ serve(async (req) => {
     // Leaves notified_threshold empty, so the morning run announces it.
     if (isQuietHours() && circuit.min_followers != null) return json({ sent: 0, quiet: true });
 
-    const min = circuit.min_followers ?? 0;
     // "I'll pick them" events: tell every creator who meets the minimum at once (no tiers).
-    const threshold = (circuit as any).approval_mode === 'manual' ? min : currentThreshold(min, circuit.created_at);
+    const threshold = (circuit as any).approval_mode === 'manual' ? minimumOf(circuit) : currentThreshold(circuit);
     const sent = await notifyBand(db, circuit, threshold, null, false);
     await db.from('circuits').update({ notified_threshold: threshold }).eq('id', circuitId);
     return json({ sent });

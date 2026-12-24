@@ -26,6 +26,7 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 const STAGES = [150_000, 100_000, 50_000, 25_000, 10_000, 5_000, 0];
+const VIEW_STAGES = [50_000, 25_000, 10_000, 5_000, 1_000, 500, 0];
 const compact = (n: number) =>
   n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
   : n >= 1_000 ? `${(n / 1_000).toFixed(1).replace(/\.0$/, '')}K` : String(n);
@@ -50,7 +51,7 @@ async function creatorInfo(db: SupabaseClient, creatorId: string) {
 
 async function circuitInfo(db: SupabaseClient, circuitId: string) {
   const { data } = await db.from('circuits')
-    .select('id, title, description, event_link, event_at, code_mode, approval_mode, request_deadline, schedule_type, guest_count, max_redemptions, min_followers, required_platform, created_at, business:businesses(id, business_name, profile_id, instagram_handle, tiktok_handle)')
+    .select('id, title, description, event_link, event_at, code_mode, approval_mode, request_deadline, schedule_type, guest_count, max_redemptions, min_followers, min_median_views, required_platform, created_at, business:businesses(id, business_name, profile_id, instagram_handle, tiktok_handle)')
     .eq('id', circuitId).single();
   return data as any;
 }
@@ -73,7 +74,7 @@ async function creatorSignup(db: SupabaseClient, id: string) {
             ['Go.', 'Bring your friends (if your tickets include them) and have fun.'],
             ['Post.', 'Within 48 hours, share an honest video on TikTok or Instagram, tag the business, and add #localcurrentapp. Then submit the link in the app.'],
           ]) +
-          fine('One thing to know: bigger accounts see each event first, and every 2 hours it opens to the next group. Turn on notifications so you catch yours.') +
+          fine('One thing to know: creators with the most views or followers see each event first, and every 2 hours it opens to the next group. Turn on notifications so you catch yours.') +
           btn('Browse events'),
       }));
     }
@@ -122,8 +123,10 @@ async function currentPosted(db: SupabaseClient, id: string) {
   if (!ci || !(await once(db, `07:${id}`))) return;
   const r = await recipient(db, ci.business.profile_id);
   if (!r) return;
-  const min = ci.min_followers ?? 0;
-  const top = STAGES.filter((v) => v >= min)[0] ?? min;
+  // Views-based when a views minimum is set (0 = any) and there's no follower minimum.
+  const byViews = ci.min_median_views != null && !ci.min_followers;
+  const min = byViews ? ci.min_median_views : ci.min_followers ?? 0;
+  const top = (byViews ? VIEW_STAGES : STAGES).filter((v) => v >= min)[0] ?? min;
   const manual = ci.approval_mode === 'manual';
   const deadline = ci.request_deadline
     ? new Date(ci.request_deadline).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'America/Chicago' }) : '';
@@ -134,8 +137,8 @@ async function currentPosted(db: SupabaseClient, id: string) {
     body: hi(`${esc(ci.title)} is live${manual ? '!' : '.'}`) +
       (manual ? '' : p(`Hi ${esc(r.first)}, here's what to expect:`)) +
       (manual ? p("We'll notify you when creators say they're interested.") : ul([
-        top > min ? `<strong>First:</strong> creators with the biggest followings (${compact(top)}+) see it first.` : '<strong>Today:</strong> every eligible creator can see it.',
-        ...(top > min ? [`<strong>Every 2 hours:</strong> it opens to the next group, down to your minimum (${compact(min)}).`] : []),
+        top > min ? `<strong>First:</strong> creators with the ${byViews ? 'highest median views' : 'biggest followings'} (${compact(top)}+) see it first.` : '<strong>Today:</strong> every eligible creator can see it.',
+        ...(top > min ? [`<strong>Every 2 hours:</strong> it opens to the next group, ${min > 0 ? `down to your minimum (${compact(min)})` : 'until every eligible creator can see it'}.`] : []),
         '<strong>As creators claim:</strong> we\'ll email you who\'s coming.',
         '<strong>After the event:</strong> creators post within 48 hours, and we\'ll send you their videos and results.',
       ])) +
