@@ -35,14 +35,16 @@ export function RatingModal({ visible, kind, redemptionId, name, initial, onClos
 }) {
   const [rating, setRating] = useState(0);
   const [note, setNote] = useState('');
-  const [anonymous, setAnonymous] = useState(true);
+  const [anonymous, setAnonymous] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!visible) return;
     setRating(initial?.rating ?? 0);
     setNote(initial?.note ?? '');
-    setAnonymous(initial?.anonymous ?? true);
+    // Off unless they chose it on a saved review. Unrated rows say true in the
+    // database by default, so ignore that until there is a rating.
+    setAnonymous(initial?.rating ? !!initial.anonymous : false);
   }, [visible]);
 
   async function save() {

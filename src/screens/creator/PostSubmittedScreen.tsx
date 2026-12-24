@@ -15,7 +15,7 @@ export default function PostSubmittedScreen() {
 
   const [rating, setRating] = useState(0);
   const [note, setNote] = useState('');
-  const [anonymous, setAnonymous] = useState(true);
+  const [anonymous, setAnonymous] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   // Close this form first, so the tab isn't still showing it when they come back.

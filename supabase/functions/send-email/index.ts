@@ -514,7 +514,7 @@ async function hourly(db: SupabaseClient) {
           body: hi(`How was it, ${esc(r.first)}?`) +
             p(`Thanks for posting about ${b(ci.title)}! Your video is live, and ${esc(bizName)} can see it.`) +
             p(`How was your experience with ${esc(bizName)}? Please rate them in the app.`) +
-            p(`Your review shows up <strong>anonymously</strong> on ${esc(bizName)}'s profile and helps other creators decide who to work with.`) +
+            p(`Your review shows up on ${esc(bizName)}'s profile and helps other creators decide who to work with. You can choose to post it anonymously.`) +
             btn(`Review ${bizName}`, appLink(`event/${ci.id}`)) +
             fine(`This review is just about ${esc(bizName)} and the event, not the Local Current app. Got app feedback? Reply to this email instead.`),
           footer: await prefsFooter("You're getting this because you posted about an event.", c.profile_id),

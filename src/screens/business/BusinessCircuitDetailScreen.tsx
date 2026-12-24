@@ -763,7 +763,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: 6,
     backgroundColor: C.accentTint, paddingHorizontal: 8, paddingVertical: 4, borderRadius: R.sm,
   },
-  platformText: { fontFamily: F.mono, fontSize: 11, color: C.ink, textTransform: 'capitalize', letterSpacing: 0.4 },
+  platformText: { fontFamily: F.mono, fontSize: 11, color: C.ink, letterSpacing: 0.4 },
   postLinkRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   postLinkLabel: { fontFamily: F.bodySemi, fontSize: 13, color: C.accent },
   postCreatorName: { fontFamily: F.bodySemi, fontSize: 13, color: C.accent, marginBottom: 8, textDecorationLine: 'underline' },
