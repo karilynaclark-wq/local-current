@@ -6,6 +6,7 @@ import {
 import { useNavigation } from '@react-navigation/native';
 import { supabase } from '../../lib/supabase';
 import { signIn } from '../../lib/auth';
+import { sendResetCode } from '../../lib/passwordReset';
 import { trackEvent } from '../../lib/analytics';
 import { C, F, R, S } from '../../theme';
 import { Icon } from '../../components/Icon';
@@ -18,15 +19,15 @@ export default function SignInScreen() {
   const [resetLoading, setResetLoading] = useState(false);
 
   async function handleForgotPassword() {
-    if (!email) {
-      Alert.alert('Enter your email', 'Type your email above and tap "Forgot password?" to receive a reset link.');
+    const address = email.trim();
+    if (!address) {
+      Alert.alert('Enter your email', 'Type your email above and tap "Forgot password?" to get a reset code.');
       return;
     }
     setResetLoading(true);
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(email);
-      if (error) throw error;
-      Alert.alert('Email sent', `Check your inbox at ${email} for a password reset link.`);
+      await sendResetCode(address);
+      navigation.navigate('ResetPassword', { email: address });
     } catch (e: any) {
       Alert.alert('Error', e.message);
     } finally {
@@ -38,7 +39,7 @@ export default function SignInScreen() {
     if (!email || !password) { Alert.alert('Missing fields', 'Enter your email and password.'); return; }
     setLoading(true);
     try {
-      await signIn(email, password);
+      await signIn(email.trim(), password);
       trackEvent('signed_in');
     } catch (e: any) {
       if (/not confirmed/i.test(e.message ?? '')) {

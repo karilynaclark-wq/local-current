@@ -4,6 +4,7 @@ import {
   ScrollView, Linking, Alert, Modal, ActivityIndicator, TextInput,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
+import { sendResetCode } from '../../lib/passwordReset';
 import * as WebBrowser from 'expo-web-browser';
 import { BILLING_ENABLED } from '../../lib/billing';
 import { supabase } from '../../lib/supabase';
@@ -44,9 +45,8 @@ export default function SettingsScreen() {
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user?.email) throw new Error('No email found');
-      const { error } = await supabase.auth.resetPasswordForEmail(user.email);
-      if (error) throw error;
-      Alert.alert('Email sent', `We sent a password reset link to ${user.email}. Check your inbox.`);
+      await sendResetCode(user.email);
+      navigation.navigate('ResetPassword', { email: user.email, inApp: true });
     } catch (e: any) {
       Alert.alert('Error', e.message);
     } finally {
@@ -91,7 +91,7 @@ export default function SettingsScreen() {
       items: [
         { iconName: 'person', label: 'Edit Profile', chevron: true, onPress: () => navigation.navigate('EditProfile') },
         ...(BILLING_ENABLED && role === 'business' ? [{ iconName: 'ticket', label: 'Billing', sublabel: 'Card on file and invoices', chevron: true, onPress: () => navigation.navigate('Billing') }] : []),
-        { iconName: 'gear', label: resettingPassword ? 'Sending…' : 'Reset Password', sublabel: "We'll email you a reset link", onPress: handleResetPassword },
+        { iconName: 'gear', label: resettingPassword ? 'Sending…' : 'Reset Password', sublabel: "We'll email you a 6-digit code", onPress: handleResetPassword },
         { iconName: 'clipboard', label: 'Report a problem', sublabel: "Tell us what went wrong", chevron: true, onPress: () => setShowReport(true) },
         { iconName: 'bell', label: 'Send Feedback', sublabel: 'hello@localcurrentapp.com', chevron: true, onPress: sendFeedback },
       ],

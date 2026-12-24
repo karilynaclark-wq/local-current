@@ -19,6 +19,7 @@ import SignUpScreen from '../screens/auth/SignUpScreen';
 import SignInScreen from '../screens/auth/SignInScreen';
 import CreatorOnboardingScreen from '../screens/auth/CreatorOnboardingScreen';
 import VerifyEmailScreen from '../screens/auth/VerifyEmailScreen';
+import ResetPasswordScreen from '../screens/auth/ResetPasswordScreen';
 import BusinessOnboardingScreen from '../screens/auth/BusinessOnboardingScreen';
 
 import CreatorPendingScreen from '../screens/creator/CreatorPendingScreen';
@@ -59,6 +60,7 @@ function AuthStack({ initialRoute }: { initialRoute?: string } = {}) {
       <Stack.Screen name="SignUp" component={SignUpScreen} />
       <Stack.Screen name="SignIn" component={SignInScreen} />
       <Stack.Screen name="VerifyEmail" component={VerifyEmailScreen} />
+      <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
       <Stack.Screen name="CreatorOnboarding" component={CreatorOnboardingScreen} />
       <Stack.Screen name="BusinessOnboarding" component={BusinessOnboardingScreen} />
     </Stack.Navigator>
@@ -154,6 +156,7 @@ function BusinessProfileStack() {
       <Stack.Screen name="BusinessCircuitDetail" component={BusinessCircuitDetailScreen} />
       <Stack.Screen name="CreatorPublicProfile" component={CreatorPublicProfileScreen} />
       <Stack.Screen name="Settings" component={SettingsScreen} />
+      <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
       <Stack.Screen name="EditProfile" component={ProfileScreen} />
       <Stack.Screen name="PrivacyPolicy" component={PlaceholderScreen} initialParams={{ title: 'Privacy Policy' }} />
       <Stack.Screen name="TermsOfService" component={PlaceholderScreen} initialParams={{ title: 'Terms of Service' }} />
@@ -168,6 +171,7 @@ function CreatorProfileStack() {
     <Stack.Navigator screenOptions={{ headerShown: false }}>
       <Stack.Screen name="CreatorProfile" component={CreatorProfileScreen} />
       <Stack.Screen name="Settings" component={SettingsScreen} />
+      <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
       <Stack.Screen name="EditProfile" component={ProfileScreen} />
       <Stack.Screen name="PrivacyPolicy" component={PlaceholderScreen} initialParams={{ title: 'Privacy Policy' }} />
       <Stack.Screen name="TermsOfService" component={PlaceholderScreen} initialParams={{ title: 'Terms of Service' }} />
@@ -314,7 +318,9 @@ export default function RootNavigator() {
 
   useEffect(() => {
     if (session && profile?.role === 'creator') {
-      setCreatorLoading(true);
+      // Only the first time: the spinner replaces every screen, so showing it on
+      // each hourly login refresh would send people back to Browse mid-task.
+      if (creatorStatus === null) setCreatorLoading(true);
       supabase
         .from('creators')
         .select('status')
