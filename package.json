@@ -20,7 +20,6 @@
     "expo-haptics": "~56.0.3",
     "expo-image-picker": "^56.0.16",
     "expo-linking": "~56.0.17",
-    "expo-location": "~56.0.14",
     "expo-notifications": "~56.0.16",
     "expo-status-bar": "~56.0.4",
     "expo-web-browser": "~56.0.6",

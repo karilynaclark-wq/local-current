@@ -11,7 +11,11 @@ export async function fetchTikTokVideos(accessToken: string, fields: string, lim
       headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ max_count: Math.min(20, limit - videos.length), ...(cursor ? { cursor } : {}) }),
     });
-    const data = (await res.json())?.data;
+    const body = await res.json();
+    if (!res.ok || (body?.error?.code && body.error.code !== 'ok')) {
+      throw new Error(`TikTok videos failed (${res.status} ${body?.error?.code ?? ''})`);
+    }
+    const data = body?.data;
     videos.push(...(data?.videos ?? []));
     if (!data?.has_more || !data?.cursor) break;
     cursor = data.cursor;

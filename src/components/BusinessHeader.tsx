@@ -5,6 +5,7 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Image, Linking, ActivityIndicator } from 'react-native';
 import { C, F, R } from '../theme';
 import { Icon, SocialIcon } from './Icon';
+import { openLink } from '../lib/webLink';
 
 export default function BusinessHeader({ business, neighborhood, onAvatarPress, uploading }: {
   business: any;
@@ -66,7 +67,7 @@ export default function BusinessHeader({ business, neighborhood, onAvatarPress, 
       {!!business?.description && <Text style={styles.about}>{business.description}</Text>}
 
       {!!business?.website && (
-        <TouchableOpacity onPress={() => Linking.openURL(business.website)} style={styles.webRow} activeOpacity={0.7}>
+        <TouchableOpacity onPress={() => openLink(business.website)} style={styles.webRow} activeOpacity={0.7}>
           <Icon name="link" size={13} color={C.accent} />
           <Text style={styles.webText} numberOfLines={1}>{business.website.replace(/^https?:\/\//, '').replace(/\/$/, '')}</Text>
         </TouchableOpacity>

@@ -10,27 +10,7 @@ import PostStats, { hasPostStats } from '../../components/PostStats';
 import CreatorInsights, { type FollowerCount } from '../../components/CreatorInsights';
 import { ReviewsSection } from '../../components/Reviews';
 import { Icon, Mark, SocialIcon } from '../../components/Icon';
-
-const ZIP_TO_NEIGHBORHOOD: Record<string, string> = {
-  '60601': 'The Loop', '60602': 'The Loop', '60603': 'The Loop', '60604': 'The Loop',
-  '60605': 'South Loop', '60606': 'The Loop', '60607': 'West Loop', '60608': 'Pilsen',
-  '60609': 'Back of the Yards', '60610': 'Gold Coast', '60611': 'Streeterville',
-  '60612': 'West Garfield Park', '60613': 'Lakeview', '60614': 'Lincoln Park',
-  '60615': 'Hyde Park', '60616': 'Chinatown', '60617': 'South Chicago',
-  '60618': 'Irving Park', '60619': 'Chatham', '60620': 'Auburn Gresham',
-  '60621': 'Englewood', '60622': 'Wicker Park', '60623': 'Little Village',
-  '60624': 'Garfield Park', '60625': 'Albany Park', '60626': 'Rogers Park',
-  '60628': 'Roseland', '60629': 'Chicago Lawn', '60630': 'Jefferson Park',
-  '60631': 'Norwood Park', '60632': 'Brighton Park', '60633': 'Hegewisch',
-  '60634': 'Dunning', '60636': 'West Englewood', '60637': 'Woodlawn',
-  '60638': 'Garfield Ridge', '60639': 'Belmont Cragin', '60640': 'Uptown',
-  '60641': 'Hermosa', '60642': 'River North', '60643': 'Morgan Park',
-  '60644': 'Austin', '60645': 'West Rogers Park', '60646': 'Norwood Park',
-  '60647': 'Logan Square', '60649': 'South Shore', '60651': 'Humboldt Park',
-  '60652': 'Ashburn', '60653': 'Bronzeville', '60654': 'River North',
-  '60655': 'Mount Greenwood', '60656': 'Norwood Park', '60657': 'Lakeview',
-  '60659': 'West Ridge', '60660': 'Edgewater', '60661': 'West Loop',
-};
+import { CREATOR_COLS } from '../../lib/columns';
 
 function VerifiedMark() {
   return (
@@ -60,7 +40,7 @@ export default function CreatorPublicProfileScreen() {
     setLoading(true);
     const { data: cr } = await supabase
       .from('creators')
-      .select('*, profiles(full_name, avatar_url)')
+      .select(`${CREATOR_COLS}, profiles(full_name, avatar_url)`)
       .eq('id', creatorId)
       .single();
 
@@ -77,17 +57,15 @@ export default function CreatorPublicProfileScreen() {
         })));
     });
 
-    const { data: ratings } = await supabase
-      .from('redemptions').select('business_rating').eq('creator_id', cr.id).not('business_rating', 'is', null);
-
-    const ratingCount = ratings?.length ?? 0;
-    const avgRating = ratingCount > 0
-      ? ratings!.reduce((s: number, r: any) => s + (r.business_rating ?? 0), 0) / ratingCount
-      : 0;
+    // Reviews come from the server, which leaves the name off anonymous ones.
+    const { data: reviewRows } = await supabase.rpc('creator_reviews', { p_creator_id: cr.id });
+    const allReviews = (reviewRows ?? []) as any[];
+    const ratingCount = allReviews.length;
+    const avgRating = ratingCount ? allReviews.reduce((s, r) => s + r.rating, 0) / ratingCount : 0;
 
     const { data: redemptions } = await supabase
       .from('redemptions')
-      .select('id, status, business_rating, business_public_review, business_rated_at, circuit:circuits(title, business:businesses(business_name))')
+      .select('id, status, circuit:circuits(title, business:businesses(business_name))')
       .eq('creator_id', cr.id)
       .eq('status', 'completed')
       .order('id', { ascending: false });
@@ -109,8 +87,8 @@ export default function CreatorPublicProfileScreen() {
 
     setCreator({
       ai_summary: cr.ai_summary ?? null,
-      full_name: cr.profiles?.full_name ?? 'Creator',
-      avatar_url: cr.profiles?.avatar_url ?? null,
+      full_name: (cr as any).profiles?.full_name ?? 'Creator',
+      avatar_url: (cr as any).profiles?.avatar_url ?? null,
       instagram_handle: cr.instagram_handle ?? '',
       tiktok_handle: cr.tiktok_handle ?? '',
       follower_range: cr.follower_range ?? '',
@@ -122,7 +100,6 @@ export default function CreatorPublicProfileScreen() {
         ? (cr.follower_range ?? '') : (cr.secondary_follower_range ?? ''),
       tiktok_verified: !!cr.tiktok_verified,
       instagram_verified: !!cr.instagram_verified,
-      zip_code: cr.zip_code ?? '',
       city: cr.city ?? '',
       avg_rating: avgRating,
       rating_count: ratingCount,
@@ -135,23 +112,18 @@ export default function CreatorPublicProfileScreen() {
       posts: postsByRedemption[r.id] ?? [],
     })));
 
-    setReviews(
-      done.filter((r: any) => r.business_rating != null).map((r: any) => ({
-        id: r.id,
-        business_rating: r.business_rating,
-        business_public_review: r.business_public_review ?? null,
-        business_rated_at: r.business_rated_at,
-        circuit_title: r.circuit?.title ?? 'Current',
-        business_name: r.circuit?.business?.business_name ?? '',
-      }))
-    );
+    setReviews(allReviews.map((r, i) => ({
+      id: String(i),
+      business_rating: r.rating,
+      business_public_review: r.note ?? null,
+      business_rated_at: r.rated_at,
+      circuit_title: r.event_title ?? '',
+      business_name: r.reviewer ?? 'Anonymous business',
+    })));
 
     setLoading(false);
   }
 
-  const location = (creator?.zip_code && ZIP_TO_NEIGHBORHOOD[creator.zip_code])
-    ? ZIP_TO_NEIGHBORHOOD[creator.zip_code]
-    : creator?.zip_code || creator?.city || null;
   const stars = creator && creator.rating_count > 0 ? Math.round(creator.avg_rating) : 0;
 
   if (loading) {
@@ -290,7 +262,7 @@ export default function CreatorPublicProfileScreen() {
                         <Text style={styles.reviewBiz}>{rev.business_name.toUpperCase()}</Text>
                         <Text style={styles.reviewDate}>{reviewDate}</Text>
                       </View>
-                      <Text style={styles.reviewCircuit}>{rev.circuit_title}</Text>
+                      {!!rev.circuit_title && <Text style={styles.reviewCircuit}>{rev.circuit_title}</Text>}
                       <View style={styles.reviewStars}>
                         {[1,2,3,4,5].map(n => (
                           <Icon key={n} name={n <= rev.business_rating ? 'star-fill' : 'star'} size={16} color="#C39A3A" />

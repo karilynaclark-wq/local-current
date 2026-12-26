@@ -11,6 +11,7 @@ import { Icon, Mark } from '../../components/Icon';
 import { Logo } from '../../components/Logo';
 import NotificationBell from '../../components/NotificationBell';
 import { StatusChip } from '../../components/UI';
+import { EVENT_WITH_BUSINESS } from '../../lib/columns';
 
 const ZIP_TO_NEIGHBORHOOD: Record<string, string> = {
   '60601': 'The Loop', '60602': 'The Loop', '60603': 'The Loop', '60604': 'The Loop',
@@ -103,7 +104,7 @@ export default function MyCircuitsScreen() {
       if (creator) {
         const { data } = await supabase
           .from('redemptions')
-          .select('*, circuit:circuits(*, business:businesses(*))')
+          .select(`id, status, event_at, claimed_at, circuit:circuits(${EVENT_WITH_BUSINESS})`)
           .eq('creator_id', creator.id)
           .order('claimed_at', { ascending: false });
         setItems(data ?? []);

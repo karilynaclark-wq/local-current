@@ -36,56 +36,42 @@ serve(async (req) => {
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
     );
 
-    // Delete creator data
-    const { data: creator } = await admin
-      .from('creators')
-      .select('id')
-      .eq('profile_id', userId)
-      .single();
+    const must = (what: string, error: { message: string } | null) => {
+      if (error) throw new Error(`${what}: ${error.message}`);
+    };
 
-    if (creator) {
-      await admin.from('redemptions').delete().eq('creator_id', creator.id);
-      await admin.from('creators').delete().eq('id', creator.id);
+    // Profile photos live in storage under <user id>/, not in the database.
+    const { data: files, error: listErr } = await admin.storage.from('avatars').list(userId, { limit: 100 });
+    must('photos', listErr);
+    if (files?.length) {
+      const { error } = await admin.storage.from('avatars').remove(files.map((f) => `${userId}/${f.name}`));
+      must('photos', error);
     }
 
-    // Delete business data
-    const { data: business } = await admin
-      .from('businesses')
-      .select('id')
-      .eq('profile_id', userId)
-      .single();
-
+    // A business's events go first, while its name still exists: deleting an event
+    // tells creators who have tickets (notify_event_cancelled).
+    const { data: business } = await admin.from('businesses').select('id, business_name').eq('profile_id', userId).maybeSingle();
+    const { data: profile } = await admin.from('profiles').select('full_name').eq('id', userId).maybeSingle();
     if (business) {
-      // Delete posts linked to this business's circuits
-      const { data: circuits } = await admin
-        .from('circuits')
-        .select('id')
-        .eq('business_id', business.id);
-
-      if (circuits?.length) {
-        const circuitIds = circuits.map((c: any) => c.id);
-        const { data: redemptions } = await admin
-          .from('redemptions')
-          .select('id')
-          .in('circuit_id', circuitIds);
-        if (redemptions?.length) {
-          await admin.from('posts').delete().in('redemption_id', redemptions.map((r: any) => r.id));
-          await admin.from('redemptions').delete().in('circuit_id', circuitIds);
-        }
-        await admin.from('circuits').delete().eq('business_id', business.id);
-      }
-
-      await admin.from('businesses').delete().eq('id', business.id);
+      const { error } = await admin.from('circuits').delete().eq('business_id', business.id);
+      must('events', error);
     }
 
-    // Delete profile row
-    await admin.from('profiles').delete().eq('id', userId);
-
-    // Delete the Supabase Auth user — this is the key step that was missing
+    // Deleting the login removes everything else: every table links back to it.
     const { error: deleteError } = await admin.auth.admin.deleteUser(userId);
-    if (deleteError) {
-      console.error('Auth delete error:', deleteError.message);
-      // Still return success — data is gone even if auth cleanup fails
+    must('account', deleteError);
+
+    // The admin activity feed keeps what happened, without the name. It only stores
+    // names, so skip any that someone else on Local Current also uses.
+    for (const [table, column, name] of [
+      ['businesses', 'business_name', business?.business_name], ['profiles', 'full_name', profile?.full_name],
+    ] as const) {
+      if (!name) continue;
+      const { count } = await admin.from(table).select('id', { count: 'exact', head: true }).eq(column, name);
+      if (count) continue;
+      const gone = { actor_name: 'Deleted account', meta: null };
+      await admin.from('activity_log').update(gone).eq('actor_name', name);
+      await admin.from('activity_log').update({ meta: null }).or(`meta->>creator.eq."${name.replace(/["\\]/g, '')}",meta->>business.eq."${name.replace(/["\\]/g, '')}"`);
     }
 
     return new Response(JSON.stringify({ success: true }), {
@@ -93,6 +79,7 @@ serve(async (req) => {
       headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
     });
   } catch (err: any) {
+    console.error('delete-account:', err.message);
     return new Response(JSON.stringify({ error: err.message }), { status: 500 });
   }
 });

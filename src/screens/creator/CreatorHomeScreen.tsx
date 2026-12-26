@@ -14,6 +14,7 @@ import { fetchMyMedians, PlatformMedianMap, isEligibleForCircuit, creatorFollowe
 import { getConnections } from '../../lib/socialConnect';
 import NotificationBell from '../../components/NotificationBell';
 import RequireConnectionGate from '../../components/RequireConnectionGate';
+import { EVENT_WITH_BUSINESS } from '../../lib/columns';
 
 const ZIP_TO_NEIGHBORHOOD: Record<string, string> = {
   '60601': 'The Loop', '60602': 'The Loop', '60603': 'The Loop', '60604': 'The Loop',
@@ -95,7 +96,7 @@ export default function CreatorHomeScreen() {
       const now = new Date().toISOString();
       const { data, error: fetchError } = await supabase
         .from('circuits')
-        .select('*, business:businesses(*)')
+        .select(EVENT_WITH_BUSINESS)
         .eq('is_active', true)
         .or(`expires_at.is.null,expires_at.gt.${now}`)
         .order('created_at', { ascending: false });

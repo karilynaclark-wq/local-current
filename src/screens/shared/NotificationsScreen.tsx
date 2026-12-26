@@ -11,6 +11,7 @@ import { parseAppLink } from '../../lib/links';
 import { useAuth } from '../../hooks/useAuth';
 import { C, F, R } from '../../theme';
 import { Icon } from '../../components/Icon';
+import { EVENT_WITH_BUSINESS } from '../../lib/columns';
 
 type Row = { id: string; title: string; body: string; url: string | null; kind: string | null; read_at: string | null; created_at: string };
 
@@ -56,7 +57,7 @@ export default function NotificationsScreen() {
     if (!link) return;
     const role = profile?.role;
     if ((link.kind === 'event' || link.kind === 'manage') && link.id) {
-      const { data: circuit } = await supabase.from('circuits').select('*, business:businesses(*)').eq('id', link.id).maybeSingle();
+      const { data: circuit } = await supabase.from('circuits').select(EVENT_WITH_BUSINESS).eq('id', link.id).maybeSingle();
       if (!circuit) { Alert.alert('Not available', 'This event is no longer available.'); return; }
       navigation.navigate(role === 'business' ? 'BusinessCircuitDetail' : 'CircuitDetail', { circuit });
       return;

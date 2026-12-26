@@ -14,7 +14,7 @@
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { fetchTikTokVideos } from '../_shared/ttVideos.ts';
+import { fetchTikTokData, TikTokError } from '../_shared/ttUser.ts';
 import { syncCreatorFromVerified, clearCreatorVerified } from '../_shared/creatorSync.ts';
 import { refreshCreatorSummary } from '../_shared/refreshSummary.ts';
 import { importTaggedPosts, normalizeTikTok } from '../_shared/postImport.ts';
@@ -26,14 +26,8 @@ const CORS = {
 
 const TT_AUTHORIZE = 'https://www.tiktok.com/v2/auth/authorize/';
 const TT_TOKEN = 'https://open.tiktokapis.com/v2/oauth/token/';
-const TT_USER = 'https://open.tiktokapis.com/v2/user/info/';
-const TT_VIDEOS = 'https://open.tiktokapis.com/v2/video/list/';
 
 const SCOPES = 'user.info.basic,user.info.profile,user.info.stats,video.list';
-const USER_FIELDS =
-  'open_id,union_id,avatar_url,display_name,username,bio_description,is_verified,profile_deep_link,follower_count,following_count,likes_count,video_count';
-const VIDEO_FIELDS =
-  'id,title,video_description,duration,cover_image_url,share_url,view_count,like_count,comment_count,share_count,create_time';
 
 function admin() {
   return createClient(
@@ -68,35 +62,6 @@ async function getUserId(req: Request): Promise<string | null> {
   );
   const { data: { user } } = await userClient.auth.getUser();
   return user?.id ?? null;
-}
-
-// ── Fetch stats + recent videos with a valid access token ────────────────────
-async function fetchTikTokData(accessToken: string) {
-  const userRes = await fetch(`${TT_USER}?fields=${USER_FIELDS}`, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-  const userJson = await userRes.json();
-  const u = userJson?.data?.user ?? {};
-
-  let posts: unknown[] = [];
-  try {
-    posts = await fetchTikTokVideos(accessToken, VIDEO_FIELDS, 30);
-  } catch (_) { /* posts are best-effort */ }
-
-  return {
-    external_user_id: u.open_id ?? null,
-    username: u.username ?? u.display_name ?? null,
-    avatar_url: u.avatar_url ?? null,
-    profile_url: u.username ? `https://www.tiktok.com/@${u.username}` : null,
-    bio: u.bio_description ?? null,
-    is_verified: u.is_verified ?? false,
-    profile_deep_link: u.profile_deep_link ?? null,
-    follower_count: u.follower_count ?? 0,
-    following_count: u.following_count ?? 0,
-    likes_count: u.likes_count ?? 0,
-    media_count: u.video_count ?? 0,
-    recent_posts: posts,
-  };
 }
 
 // Record a dated snapshot of the headline stats so we can chart growth later.
@@ -192,7 +157,14 @@ serve(async (req) => {
         return Response.redirect(`${APP_DEEP_LINK}?status=error&reason=token`, 302);
       }
 
-      const data = await fetchTikTokData(token.access_token);
+      let data;
+      try {
+        data = await fetchTikTokData(token.access_token);
+      } catch (err) {
+        console.error('connect failed:', (err as Error).message);
+        await db.from('oauth_states').delete().eq('state', state);
+        return Response.redirect(`${APP_DEEP_LINK}?status=error&reason=profile`, 302);
+      }
 
       const { error: saveErr } = await db.from('social_connections').upsert({
         profile_id: stateRow.profile_id,
@@ -218,7 +190,7 @@ serve(async (req) => {
       await syncCreatorFromVerified(db, stateRow.profile_id, 'tiktok', data.username, data.follower_count);
       // Attach #localcurrentapp / @localcurrentapp posts to claims; refresh tracked posts' stats.
       await importTaggedPosts(db, stateRow.profile_id, 'tiktok',
-        (data.recent_posts as any[]).map(normalizeTikTok).filter(Boolean) as any);
+        ((data.recent_posts ?? []) as any[]).map(normalizeTikTok).filter(Boolean) as any);
       refreshCreatorSummary(stateRow.profile_id);
       await db.from('oauth_states').delete().eq('state', state);
 
@@ -277,7 +249,16 @@ serve(async (req) => {
         }
       }
 
-      const data = await fetchTikTokData(accessToken);
+      let data;
+      try {
+        data = await fetchTikTokData(accessToken);
+      } catch (err) {
+        // Keep the last good numbers. Only a real sign-in problem asks them to reconnect.
+        if (err instanceof TikTokError && err.auth) {
+          await db.from('social_connections').update({ needs_reconnect: true }).eq('id', conn.id);
+        }
+        throw err;
+      }
       await db.from('social_connections')
         .update({ ...data, needs_reconnect: false, last_synced_at: new Date().toISOString() })
         .eq('id', conn.id);
@@ -285,7 +266,7 @@ serve(async (req) => {
       await syncCreatorFromVerified(db, userId, 'tiktok', data.username, data.follower_count);
       // Attach #localcurrentapp / @localcurrentapp posts to claims; refresh tracked posts' stats.
       await importTaggedPosts(db, userId, 'tiktok',
-        (data.recent_posts as any[]).map(normalizeTikTok).filter(Boolean) as any);
+        ((data.recent_posts ?? []) as any[]).map(normalizeTikTok).filter(Boolean) as any);
       refreshCreatorSummary(userId);
 
       return new Response(JSON.stringify({ success: true, ...data }), {

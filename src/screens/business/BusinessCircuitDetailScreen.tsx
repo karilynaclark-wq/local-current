@@ -16,6 +16,8 @@ import { RatingModal } from '../../components/Reviews';
 import ProblemReportModal from '../../components/ProblemReportModal';
 import MessageLink from '../../components/MessageLink';
 import ManualRequestsSection from '../../components/ManualRequestsSection';
+import { CREATOR_COLS } from '../../lib/columns';
+import AddCodesModal from '../../components/AddCodesModal';
 
 // ─── Extend expiry modal ──────────────────────────────────────────────────────
 interface ExtendModalProps {
@@ -141,6 +143,7 @@ export default function BusinessCircuitDetailScreen() {
   const [showDetails, setShowDetails] = useState(false);
   const [creatorListModal, setCreatorListModal] = useState<{ title: string; creators: any[] } | null>(null);
   const [showReport, setShowReport] = useState(false);
+  const [showAddCodes, setShowAddCodes] = useState(false);
   const [ratingTarget, setRatingTarget] = useState<{ redemptionId: string; name: string; rating?: number | null; note?: string | null; anonymous?: boolean | null } | null>(null);
 
   // Map postId → redemptionId so we can rate from a post card
@@ -168,9 +171,16 @@ export default function BusinessCircuitDetailScreen() {
 
     const claimsRes = await supabase
       .from('redemptions')
-      .select('id, status, creator_id, business_rating, business_rated_at, business_public_review, business_review_anonymous, requested_at, claimed_at, access_details, code, delivery_method, confirmed_at, preferred_dates, preference_note, going_on, tickets_sent_at')
+      .select('id, status, creator_id, requested_at, claimed_at, access_details, code, delivery_method, confirmed_at, preferred_dates, preference_note, going_on, tickets_sent_at')
       .eq('circuit_id', route.params.circuit.id);
-    const redemptionData: RedemptionWithRating[] = claimsRes.data ?? [];
+    const { data: myReviews } = await supabase.rpc('my_reviews', { p_circuit_id: route.params.circuit.id });
+    const reviewFor = new Map(((myReviews as any[]) ?? []).map(r => [r.redemption_id, r]));
+    const redemptionData = ((claimsRes.data ?? []) as any[]).map(r => ({
+      ...r,
+      business_rating: reviewFor.get(r.id)?.rating ?? null,
+      business_public_review: reviewFor.get(r.id)?.note ?? null,
+      business_review_anonymous: reviewFor.get(r.id)?.anonymous ?? null,
+    })) as RedemptionWithRating[];
     const redemptionIds = redemptionData.map((r: any) => r.id);
     const creatorIds = [...new Set((redemptionData as any[]).map((r: any) => r.creator_id).filter(Boolean))];
 
@@ -180,7 +190,7 @@ export default function BusinessCircuitDetailScreen() {
         ? supabase.from('posts').select('*').in('redemption_id', redemptionIds)
         : Promise.resolve({ data: [] as any[] }),
       creatorIds.length > 0
-        ? supabase.from('creators').select('*, profile:profiles(id, full_name, avatar_url)').in('id', creatorIds)
+        ? supabase.from('creators').select(`${CREATOR_COLS}, profile:profiles(id, full_name, avatar_url)`).in('id', creatorIds)
         : Promise.resolve({ data: [] as any[] }),
     ]);
 
@@ -240,7 +250,7 @@ export default function BusinessCircuitDetailScreen() {
   async function handleDelete() {
     const claimCount = stats.claims;
     const message = claimCount > 0
-      ? `${claimCount} creator${claimCount > 1 ? 's have' : ' has'} already been approved for this opp. Are you sure you want to delete it?`
+      ? `${claimCount} creator${claimCount > 1 ? 's have' : ' has'} tickets to this event. If you delete it, we'll tell them it's cancelled. This can't be undone.`
       : 'Are you sure you want to delete this current? This cannot be undone.';
 
     Alert.alert('Delete current', message, [
@@ -281,6 +291,11 @@ export default function BusinessCircuitDetailScreen() {
   const claimedCreators = redemptions
     .filter((r: any) => FILLED_STATUSES.includes(r.status) && r.creator)
     .map((r: any) => ({ ...r.creator, _rid: r.id }));
+
+  // One code per creator: a released ticket closes its spot until a new code is added.
+  const releasedIds = new Set(redemptions.filter(r => r.status === 'cancelled').map(r => r.id));
+  const releasedCount = codes.filter(c => c.redemption_id && releasedIds.has(c.redemption_id)).length;
+  const canAddCodes = circuit.code_mode === 'list' && !(circuit.event_at && new Date(circuit.event_at) < new Date());
 
   const isExpired = circuit.expires_at ? new Date(circuit.expires_at) < new Date() : false;
 
@@ -402,10 +417,15 @@ export default function BusinessCircuitDetailScreen() {
                   <Text style={styles.detailLabel}>Ticket code</Text>
                   <Text style={styles.detailValue} selectable>
                     {circuit.code_mode === 'list'
-                      ? `${codes.length} unique · ${codes.filter(c => !c.redemption_id).length} left`
+                      ? `${codes.length} unique · ${codes.filter(c => !c.redemption_id).length} left${releasedCount ? ` · ${releasedCount} released` : ''}`
                       : codes[0].code}
                   </Text>
                 </View>
+              )}
+              {canAddCodes && (
+                <TouchableOpacity onPress={() => setShowAddCodes(true)} activeOpacity={0.7} hitSlop={8} style={{ alignSelf: 'flex-end', marginTop: -6, marginBottom: 10 }}>
+                  <Text style={styles.expiredBannerLink}>Add codes →</Text>
+                </TouchableOpacity>
               )}
               {circuit.max_redemptions != null && (
                 <View style={styles.detailRow}>
@@ -642,6 +662,7 @@ export default function BusinessCircuitDetailScreen() {
         onSaved={handleExtend}
       />
 
+      <AddCodesModal visible={showAddCodes} circuitId={circuit.id} released={releasedCount} onClose={() => setShowAddCodes(false)} onAdded={loadData} />
       <ProblemReportModal
         visible={showReport}
         onClose={() => setShowReport(false)}

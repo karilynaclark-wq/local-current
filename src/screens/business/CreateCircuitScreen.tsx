@@ -13,6 +13,7 @@ import { chicagoOnDay } from '../../lib/time';
 import DatePicker from '../../components/DatePicker';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { MIN_FOLLOWER_OPTIONS, MIN_VIEW_OPTIONS, minFollowersLabel } from '../../lib/eligibility';
+import { webLink } from '../../lib/webLink';
 
 const FOLLOWER_RANGES = ['Under 1K', '1K–5K', '5K–10K', '10K–50K', '50K–100K', '100K+'];
 
@@ -150,6 +151,7 @@ export default function CreateCircuitScreen() {
     if (s === 1) {
       if (!title.trim()) return 'Please enter an event name.';
       if (!eventLink.trim()) return 'Please add a link where creators can buy tickets.';
+      if (!webLink(eventLink)) return 'That ticket link doesn\'t look right. It should look like yoursite.com/tickets.';
       if (!dates.length) return 'Add at least one date. Tap "Add date" after picking the day and time.';
       if (ticketsPer < 1) return 'Each creator needs at least 1 ticket.';
       if (hasCosts === null) return 'Tell creators whether they will have to pay for anything.';
@@ -209,7 +211,7 @@ export default function CreateCircuitScreen() {
       const { data: circuit, error } = await supabase.from('circuits').insert({
         business_id: businessId,
         title: title.trim(),
-        event_link: eventLink.trim() || null,
+        event_link: webLink(eventLink),
         description,
         redemption_type: 'code',
         code_mode: approvalMode === 'instant' ? codeMode : null,

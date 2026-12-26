@@ -17,6 +17,7 @@ import {
   type SocialConnection, type Platform, type ConnectResult,
 } from '../../lib/socialConnect';
 import { ConnectedAccountRow, ConnectButton, ManualEntrySheet } from '../../components/SocialAccounts';
+import { CREATOR_COLS } from '../../lib/columns';
 
 const PLATFORM_API: Record<Platform, {
   label: string;
@@ -158,7 +159,7 @@ export default function CreatorProfileScreen() {
 
     const [{ data: prof }, { data: cr }] = await Promise.all([
       supabase.from('profiles').select('full_name, avatar_url, role').eq('id', user.id).single(),
-      supabase.from('creators').select('*').eq('profile_id', user.id).single(),
+      supabase.from('creators').select(CREATOR_COLS).eq('profile_id', user.id).single(),
     ]);
 
     setViewerRole(prof?.role ?? null);
@@ -176,18 +177,19 @@ export default function CreatorProfileScreen() {
     } catch (_) { /* table may be empty */ }
 
     if (cr) {
-      const { data: ratings } = await supabase.from('redemptions').select('business_rating').eq('creator_id', cr.id).not('business_rating', 'is', null);
-      const ratingCount = ratings?.length ?? 0;
-      const avgRating = ratingCount > 0
-        ? ratings!.reduce((s: number, r: any) => s + (r.business_rating ?? 0), 0) / ratingCount
-        : 0;
+      const { data: mine } = await supabase.rpc('creator_private_info').eq('id', cr.id).maybeSingle();
+      // Reviews come from the server, which leaves the name off anonymous ones.
+      const { data: reviewRows } = await supabase.rpc('creator_reviews', { p_creator_id: cr.id });
+      const allReviews = (reviewRows ?? []) as any[];
+      const ratingCount = allReviews.length;
+      const avgRating = ratingCount ? allReviews.reduce((s, r) => s + r.rating, 0) / ratingCount : 0;
 
       setCreator({
         id: cr.id,
         ai_summary: cr.ai_summary ?? null,
         full_name: prof?.full_name ?? user.email?.split('@')[0] ?? 'Creator',
         city: cr.city ?? '',
-        zip_code: cr.zip_code ?? '',
+        zip_code: (mine as any)?.zip_code ?? '',
         instagram_handle: cr.instagram_handle ?? '',
         tiktok_handle: cr.tiktok_handle ?? '',
         follower_range: cr.follower_range ?? '',
@@ -203,7 +205,7 @@ export default function CreatorProfileScreen() {
       // Fetch completed redemptions and posts separately to avoid RLS join issues
       const { data: redemptions } = await supabase
         .from('redemptions')
-        .select('id, status, business_rating, business_public_review, business_rated_at, circuit:circuits(title, business:businesses(business_name))')
+        .select('id, status, circuit:circuits(title, business:businesses(business_name))')
         .eq('creator_id', cr.id)
         .eq('status', 'completed')
         .order('id', { ascending: false });
@@ -230,18 +232,14 @@ export default function CreatorProfileScreen() {
         posts: postsByRedemption[r.id] ?? [],
       })));
 
-      setReviews(
-        doneRedemptions
-          .filter((r: any) => r.business_rating != null)
-          .map((r: any) => ({
-            id: r.id,
-            business_rating: r.business_rating,
-            business_public_review: r.business_public_review ?? null,
-            business_rated_at: r.business_rated_at,
-            circuit_title: r.circuit?.title ?? 'Current',
-            business_name: r.circuit?.business?.business_name ?? '',
-          }))
-      );
+      setReviews(allReviews.map((r, i) => ({
+        id: String(i),
+        business_rating: r.rating,
+        business_public_review: r.note ?? null,
+        business_rated_at: r.rated_at,
+        circuit_title: r.event_title ?? '',
+        business_name: r.reviewer ?? 'Anonymous business',
+      })));
     }
     setRefreshing(false);
   }, []);
@@ -382,7 +380,7 @@ export default function CreatorProfileScreen() {
                     <Text style={styles.gridBiz} numberOfLines={1}>{item.business_name.toUpperCase()}</Text>
                     <Text style={styles.gridTitle} numberOfLines={2}>{item.title}</Text>
                     <View style={styles.postLinks}>
-                      {item.posts?.length > 0 ? item.posts.filter((p: any) => p.video_url).map((p: any, pi: number) => (
+                      {item.posts?.length ? item.posts.filter((p: any) => p.video_url).map((p: any, pi: number) => (
                         <View key={pi} style={styles.postLinkBtn}>
                           <Icon name="link" size={12} color={C.accent} />
                           <Text style={styles.postLinkText}>{p.platform === 'tiktok' ? 'TikTok' : 'Instagram'}</Text>
@@ -436,7 +434,7 @@ export default function CreatorProfileScreen() {
                         <Text style={styles.reviewBiz}>{rev.business_name.toUpperCase()}</Text>
                         <Text style={styles.reviewDate}>{reviewDate}</Text>
                       </View>
-                      <Text style={styles.reviewCircuit}>{rev.circuit_title}</Text>
+                      {!!rev.circuit_title && <Text style={styles.reviewCircuit}>{rev.circuit_title}</Text>}
                       <View style={styles.reviewStars}>
                         {[1,2,3,4,5].map(n => (
                           <Icon key={n} name={n <= rev.business_rating ? 'star-fill' : 'star'} size={16} color="#C39A3A" />

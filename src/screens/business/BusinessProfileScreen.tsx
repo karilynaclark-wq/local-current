@@ -11,6 +11,7 @@ import { C, F, R, S } from '../../theme';
 import BusinessHeader from '../../components/BusinessHeader';
 import { Icon, Mark, SocialIcon } from '../../components/Icon';
 import { StatusChip } from '../../components/UI';
+import { BUSINESS_COLS } from '../../lib/columns';
 
 const ZIP_TO_NEIGHBORHOOD: Record<string, string> = {
   '60601': 'The Loop', '60602': 'The Loop', '60603': 'The Loop', '60604': 'The Loop',
@@ -59,7 +60,7 @@ export default function BusinessProfileScreen() {
     setUserId(user.id);
 
     const { data: prof } = await supabase.from('profiles').select('avatar_url, full_name').eq('id', user.id).single();
-    const { data: biz } = await supabase.from('businesses').select('*').eq('profile_id', user.id).single();
+    const { data: biz } = await supabase.from('businesses').select(BUSINESS_COLS).eq('profile_id', user.id).single();
 
     if (biz) {
       setBusiness({ ...biz, avatar_url: prof?.avatar_url ?? null, full_name: prof?.full_name ?? biz.business_name });
@@ -265,7 +266,7 @@ const styles = StyleSheet.create({
     backgroundColor: C.accentTint, alignItems: 'center', justifyContent: 'center',
   },
   avatarOverlay: {
-    ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.4)',
+    ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.4)',
     borderRadius: 40, alignItems: 'center', justifyContent: 'center',
   },
   avatarEditBadge: {

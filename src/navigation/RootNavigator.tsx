@@ -48,6 +48,7 @@ import NotificationsScreen from '../screens/shared/NotificationsScreen';
 import MessageThreadScreen from '../screens/shared/MessageThreadScreen';
 import { parseAppLink } from '../lib/links';
 import AdminDashboardScreen from '../screens/admin/AdminDashboardScreen';
+import { EVENT_WITH_BUSINESS } from '../lib/columns';
 
 const Stack = createStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -282,7 +283,7 @@ const parseDeepLink = parseAppLink;
 async function openDeepLink(link: { kind: string; id?: string }, role: string) {
   if (!navRef.isReady()) return false;
   if ((link.kind === 'event' || link.kind === 'manage') && link.id) {
-    const { data: circuit } = await supabase.from('circuits').select('*, business:businesses(*)').eq('id', link.id).maybeSingle();
+    const { data: circuit } = await supabase.from('circuits').select(EVENT_WITH_BUSINESS).eq('id', link.id).maybeSingle();
     if (!circuit) return true;
     if (role === 'business') navRef.navigate('MyCircuitsTab', { screen: 'BusinessCircuitDetail', params: { circuit } });
     else navRef.navigate('BrowseTab', { screen: 'CircuitDetail', params: { circuit } });

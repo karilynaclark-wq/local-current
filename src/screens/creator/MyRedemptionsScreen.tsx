@@ -10,6 +10,7 @@ import { C, F, R, S } from '../../theme';
 import { Icon } from '../../components/Icon';
 import NotificationBell from '../../components/NotificationBell';
 import { StatusChip } from '../../components/UI';
+import { EVENT_WITH_BUSINESS } from '../../lib/columns';
 
 const ZIP_TO_NEIGHBORHOOD: Record<string, string> = {
   '60601': 'The Loop', '60602': 'The Loop', '60603': 'The Loop', '60604': 'The Loop',
@@ -58,7 +59,7 @@ export default function MyRedemptionsScreen() {
     if (!creator) { setRefreshing(false); setLoading(false); return; }
     const { data } = await supabase
       .from('redemptions')
-      .select('id, status, event_at, circuit:circuits(*, business:businesses(*)), posts(id)')
+      .select(`id, status, event_at, circuit:circuits(${EVENT_WITH_BUSINESS}), posts(id)`)
       .eq('creator_id', creator.id)
       .order('claimed_at', { ascending: false });
     setRedemptions(data ?? []);

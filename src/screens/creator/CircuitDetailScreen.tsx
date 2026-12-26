@@ -19,6 +19,7 @@ import { notifyUser } from '../../lib/notifications';
 import { trackEvent } from '../../lib/analytics';
 import { isEligibleForCircuit, currentlyEligibleRanges, creatorFollowersByPlatform, eligibilityStatus, creatorFollowerCounts, minFollowersLabel, minViewsLabel, usesViewsCriteria, type PlatformCountMap, type PlatformMedianMap, fetchMyMedians } from '../../lib/eligibility';
 import { getConnections } from '../../lib/socialConnect';
+import { openLink } from '../../lib/webLink';
 
 function useCountdown(target: string | null) {
   const [remaining, setRemaining] = useState('');
@@ -212,7 +213,7 @@ export default function CircuitDetailScreen() {
         .then(({ data: creator }) => {
           if (!creator) return done();
           supabase.from('redemptions')
-            .select('id, status, checked_in_at, expires_at, problem_reported_at, access_details, code, requested_at, claimed_at, delivery_method, confirmed_at, responded_at, going_on, event_at, tickets_sent_at, creator_rating, creator_review, creator_review_anonymous')
+            .select('id, status, checked_in_at, expires_at, access_details, code, requested_at, claimed_at, delivery_method, confirmed_at, responded_at, going_on, event_at, tickets_sent_at')
             .eq('circuit_id', circuit.id)
             .eq('creator_id', creator.id)
             .limit(1).single()
@@ -222,9 +223,12 @@ export default function CircuitDetailScreen() {
                 setHasClaimed(true);
                 setRedemptionStatus(existing.status ?? null);
                 setRedemptionId(existing.id);
-                setMyReview({ rating: existing.creator_rating ?? null, note: existing.creator_review ?? null, anonymous: existing.creator_review_anonymous ?? null });
+                supabase.rpc('my_reviews', { p_circuit_id: circuit.id }).then(({ data }) => {
+                  const mine = (data as any[])?.find(r => r.redemption_id === existing.id);
+                  setMyReview({ rating: mine?.rating ?? null, note: mine?.note ?? null, anonymous: mine?.anonymous ?? null });
+                  setProblemReportedAt(mine?.problem_reported_at ?? null);
+                });
                 setCheckedInAt(existing.checked_in_at ?? null);
-                setProblemReportedAt(existing.problem_reported_at ?? null);
                 if (existing.checked_in_at) {
                   setVoucherWindowEnd(new Date(new Date(existing.checked_in_at).getTime() + 4 * 60 * 60 * 1000).toISOString());
                 }
@@ -391,6 +395,8 @@ export default function CircuitDetailScreen() {
       trackEvent('claim_withdrawn', { circuit_id: circuit.id });
       if (isManual && redemptionStatus === 'approved') {
         notifyBusiness('A spot opened up', `${creatorName || 'A creator'} can't make ${circuit.title} anymore. Pick someone else.`);
+      } else if (circuit.code_mode === 'list') {
+        notifyBusiness('Tickets released', `${creatorName || 'A creator'} can't make ${circuit.title} anymore. Add a new code to open the spot again.`);
       }
       setRedemptionStatus('cancelled');
       setShowUnclaimModal(false);
@@ -623,7 +629,7 @@ export default function CircuitDetailScreen() {
             </View>
 
             {circuit.event_link ? (
-              <TouchableOpacity style={styles.eventCard} onPress={() => Linking.openURL(circuit.event_link!)} activeOpacity={0.8}>
+              <TouchableOpacity style={styles.eventCard} onPress={() => openLink(circuit.event_link)} activeOpacity={0.8}>
                 <Text style={styles.eventCardLabel}>See the full event</Text>
                 <View style={styles.eventCardOpen}>
                   <Text style={styles.eventCardOpenText}>Open</Text>
@@ -745,7 +751,7 @@ export default function CircuitDetailScreen() {
                   </TouchableOpacity>
                 ) : null}
                 {circuit.event_link ? (
-                  <TouchableOpacity onPress={() => Linking.openURL(circuit.event_link!)} activeOpacity={0.7}>
+                  <TouchableOpacity onPress={() => openLink(circuit.event_link)} activeOpacity={0.7}>
                     <Text style={styles.eventLinkText}>Get tickets →</Text>
                   </TouchableOpacity>
                 ) : null}
@@ -806,7 +812,7 @@ export default function CircuitDetailScreen() {
                   <Text style={styles.stepNote}>Check with the business for your ticket code.</Text>
                 )}
                 {circuit.event_link ? (
-                  <TouchableOpacity onPress={() => Linking.openURL(circuit.event_link!)} activeOpacity={0.7}>
+                  <TouchableOpacity onPress={() => openLink(circuit.event_link)} activeOpacity={0.7}>
                     <Text style={styles.eventLinkText}>Buy tickets →</Text>
                   </TouchableOpacity>
                 ) : null}
@@ -1077,7 +1083,7 @@ export default function CircuitDetailScreen() {
                 </View>
               ) : null}
               {circuit.event_link ? (
-                <TouchableOpacity onPress={() => Linking.openURL(circuit.event_link!)} activeOpacity={0.7}>
+                <TouchableOpacity onPress={() => openLink(circuit.event_link)} activeOpacity={0.7}>
                   <Text style={[styles.eventLinkText, { marginBottom: 12 }]}>See dates on the event page →</Text>
                 </TouchableOpacity>
               ) : null}

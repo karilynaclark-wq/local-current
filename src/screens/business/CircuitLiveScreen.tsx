@@ -73,7 +73,7 @@ export default function CircuitLiveScreen() {
       <TouchableOpacity style={styles.button} onPress={() => {
         navigation.popToTop();
         if (mode === 'manual' && circuit) navigation.navigate('MyCircuitsTab', { screen: 'BusinessCircuitDetail', params: { circuit } });
-        else navigation.navigate('MyCircuitsTab');
+        else navigation.navigate('MyCircuitsTab', { screen: 'MyCircuits', pop: true }); // the list, not the last event opened
       }} activeOpacity={0.9}>
         <Text style={styles.buttonText}>{mode === 'manual' ? 'See interested creators' : 'View my currents'}</Text>
       </TouchableOpacity>

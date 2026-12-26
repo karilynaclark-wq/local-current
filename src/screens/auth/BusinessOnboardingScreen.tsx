@@ -17,6 +17,7 @@ import {
   connectTikTok, connectInstagram, getConnections,
   type SocialConnection, type Platform as SocialApi, type ConnectResult,
 } from '../../lib/socialConnect';
+import { webLink } from '../../lib/webLink';
 
 const CONNECTORS: Record<SocialApi, { label: string; kind: 'tt' | 'ig'; connect: () => Promise<ConnectResult> }> = {
   instagram: { label: 'Instagram', kind: 'ig', connect: connectInstagram },
@@ -111,7 +112,7 @@ export default function BusinessOnboardingScreen() {
       const { error: bizError } = await supabase.from('businesses').insert({
         profile_id: user.id,
         business_name: businessName.replace(/\b\w/g, c => c.toUpperCase()),
-        website,
+        website: webLink(website) ?? website.trim(),
         description,
         address: formatAddress(address),
         instagram_handle: instagram,

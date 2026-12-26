@@ -10,6 +10,7 @@ import { C, F, R, S } from '../../theme';
 import { Icon } from '../../components/Icon';
 import { notifyUser } from '../../lib/notifications';
 import { decideRefund } from '../../lib/billing';
+import { CREATOR_COLS } from '../../lib/columns';
 
 interface PendingCreator {
   id: string;
@@ -102,11 +103,12 @@ export default function AdminDashboardScreen() {
       { data: pendingChanges },
       { data: allCreators },
       { data: redemptionRows },
-      { data: reportRows },
+      { data: claimReports },
+      { data: privateRows },
     ] = await Promise.all([
       supabase
         .from('creators')
-        .select('*, profile:profiles(full_name)')
+        .select(`${CREATOR_COLS}, profile:profiles(full_name)`)
         .eq('status', 'pending')
         .order('created_at', { ascending: true }),
       supabase
@@ -116,20 +118,21 @@ export default function AdminDashboardScreen() {
         .order('created_at', { ascending: true }),
       supabase
         .from('creators')
-        .select('id, instagram_handle, tiktok_handle, follower_range, no_show_count, late_post_count, missed_post_count, profile:profiles(full_name)')
+        .select('id, instagram_handle, tiktok_handle, follower_range, profile:profiles(full_name)')
         .eq('status', 'approved')
         .order('created_at', { ascending: false }),
       supabase
         .from('redemptions')
         .select('id, creator_id, status, checked_in_at, redeemed_at'),
-      supabase
-        .from('redemptions')
-        .select('id, creator_id, problem_report_type, problem_report_details, problem_reported_at, circuit:circuits(title, business:businesses(business_name))')
-        .not('problem_report_type', 'is', null)
-        .order('problem_reported_at', { ascending: false }),
+      supabase.rpc('admin_claim_reports'),
+      supabase.rpc('creator_private_info'),
     ]);
 
-    setCreators((pending ?? []) as any);
+    const privateById = new Map(((privateRows ?? []) as any[]).map(r => [r.id, r]));
+    const reportRows = ((claimReports ?? []) as any[]).map(r => ({
+      ...r, circuit: { title: r.circuit_title, business: { business_name: r.business_name } },
+    }));
+    setCreators(((pending ?? []) as any[]).map(c => ({ ...c, zip_code: privateById.get(c.id)?.zip_code ?? '' })) as any);
     setChanges((pendingChanges ?? []) as any);
 
     // Fetch creators for reports separately to avoid RLS blocking nested joins
@@ -164,9 +167,9 @@ export default function AdminDashboardScreen() {
         ...c,
         total_claims: totalClaims,
         overdue_posts: overdue,
-        no_show_count: c.no_show_count ?? 0,
-        late_post_count: c.late_post_count ?? 0,
-        missed_post_count: c.missed_post_count ?? 0,
+        no_show_count: privateById.get(c.id)?.no_show_count ?? 0,
+        late_post_count: privateById.get(c.id)?.late_post_count ?? 0,
+        missed_post_count: privateById.get(c.id)?.missed_post_count ?? 0,
       };
     });
 

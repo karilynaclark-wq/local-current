@@ -10,6 +10,7 @@ import { C, F, R, S } from '../../theme';
 import BusinessHeader from '../../components/BusinessHeader';
 import { Icon, Mark, SocialIcon } from '../../components/Icon';
 import { StatusChip } from '../../components/UI';
+import { BUSINESS_COLS } from '../../lib/columns';
 
 const ZIP_TO_NEIGHBORHOOD: Record<string, string> = {
   '60601': 'The Loop', '60602': 'The Loop', '60603': 'The Loop', '60604': 'The Loop',
@@ -53,7 +54,7 @@ export default function BusinessPublicProfileScreen() {
     if (!businessId) return;
     setRefreshing(true);
 
-    const { data: biz } = await supabase.from('businesses').select('*').eq('id', businessId).single();
+    const { data: biz } = await supabase.from('businesses').select(BUSINESS_COLS).eq('id', businessId).single();
     if (biz) {
       const { data: prof } = await supabase.from('profiles').select('avatar_url, full_name').eq('id', biz.profile_id).single();
       setBusiness({ ...biz, avatar_url: prof?.avatar_url ?? null, full_name: prof?.full_name ?? biz.business_name });
@@ -120,7 +121,7 @@ export default function BusinessPublicProfileScreen() {
       <SafeAreaView style={styles.container}>
         <View style={styles.topBar}>
           <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
-            <Icon name="chevron-left" size={20} color={C.ink} />
+            <Icon name="back" size={20} color={C.ink} />
           </TouchableOpacity>
         </View>
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
@@ -134,7 +135,7 @@ export default function BusinessPublicProfileScreen() {
     <SafeAreaView style={styles.container}>
       <View style={styles.topBar}>
         <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
-          <Icon name="chevron-left" size={20} color={C.ink} />
+          <Icon name="back" size={20} color={C.ink} />
         </TouchableOpacity>
       </View>
 

@@ -7,6 +7,7 @@
 //    current_posted   circuits.id     → 07 "your event is live"
 //    claim            redemptions.id  → 04 creator "you've got tickets" + 09 business "someone's coming"
 //    post             posts.id        → 10 business "it's up"
+//    cancelled        redemptions.id + details → creator "event cancelled" (the event is already deleted)
 //    problem          redemptions.id  → 15 admin "problem reported"
 //    approved         redemptions.id  → manual approval: creator email + push (how to get tickets, tap "Got it!")
 //  POST { type: 'hourly' } with x-cron-secret — 24h after a post:
@@ -148,6 +149,27 @@ async function currentPosted(db: SupabaseClient, id: string) {
   }));
 }
 
+/** The event was deleted, so its details come in the request (notify_event_cancelled). */
+async function cancelled(db: SupabaseClient, e: any) {
+  if (!e?.id || !e.profile_id || !(await once(db, `cancel:${e.id}`))) return;
+  const biz = e.business || 'The business';
+  const when = e.starts
+    ? new Date(e.starts).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'America/Chicago' }) : '';
+  await pushTo(db, e.profile_id, 'Event cancelled',
+    `${biz} cancelled ${e.title}${when ? ` on ${when}` : ''}.${e.has_tickets ? " Your tickets won't work, and you don't need to post." : ''}`,
+    { url: 'localcurrent://home' });
+  if (!e.has_tickets) return;
+  const r = await recipient(db, e.profile_id);
+  if (!r) return;
+  await send(r.email, `${e.title} was cancelled`, layout({
+    tag: 'Cancelled', preview: "You don't need to do anything.",
+    body: hi(`${esc(e.title)} was cancelled.`) +
+      p(`Hi ${esc(r.first)}, ${esc(biz)} cancelled this event${when ? ` on ${esc(when)}` : ''}, so your tickets won't work.`) +
+      p("You don't need to post anything, and this doesn't count against you.") +
+      btn('Browse events'),
+  }));
+}
+
 async function claim(db: SupabaseClient, id: string) {
   const { data: red } = await db.from('redemptions').select('id, creator_id, circuit_id, code').eq('id', id).single();
   if (!red) return;
@@ -175,7 +197,7 @@ async function claim(db: SupabaseClient, id: string) {
             '15 to 60 seconds is the sweet spot: the place, the vibe, your honest take.',
             "Add <strong>#LocalCurrentApp</strong> to your caption. Then <strong>submit your video's link in the app</strong> so the business can see it.",
           ]) +
-          fine("Can't make it after all? Release your tickets in the app so another creator can go. No-shows and missing posts can get an account paused or banned (a real local business saved tickets for you, and no-shows have a real impact on them!), so please do give us a heads up.") +
+          fine("Can't make it after all? Release your tickets in the app so the business knows. No-shows and missing posts can get an account paused or banned (a real local business saved tickets for you, and no-shows have a real impact on them!), so please do give us a heads up.") +
           btn('View in the app', appLink(`event/${ci.id}`)),
       }));
     }
@@ -593,12 +615,14 @@ serve(async (req) => {
   if (!secret || req.headers.get('x-cron-secret') !== secret) return json({ error: 'Forbidden' }, 403);
 
   try {
-    const { type, id } = await req.json();
+    const payload = await req.json();
+    const { type, id } = payload;
     switch (type) {
       case 'creator_signup': await creatorSignup(db, id); break;
       case 'business_signup': await businessSignup(db, id); break;
       case 'current_posted': await currentPosted(db, id); break;
       case 'claim': await claim(db, id); break;
+      case 'cancelled': await cancelled(db, payload); break;
       case 'post': await postAdded(db, id); break;
       case 'problem': await problem(db, id); break;
       case 'report': await report(db, id); break;

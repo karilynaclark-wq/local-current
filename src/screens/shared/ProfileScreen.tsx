@@ -14,6 +14,8 @@ import { signOut } from '../../lib/auth';
 import { Profile } from '../../types';
 import { C, F, R, S } from '../../theme';
 import { Icon } from '../../components/Icon';
+import { webLink } from '../../lib/webLink';
+import { BUSINESS_COLS } from '../../lib/columns';
 
 const FOLLOWER_RANGES = ['Under 1K', '1K–5K', '5K–10K', '10K–50K', '50K–100K', '100K+'];
 
@@ -55,7 +57,7 @@ export default function ProfileScreen() {
     setAvatarUrl(prof?.avatar_url ?? null);
     setFullName(prof?.full_name ?? '');
     if (prof?.role === 'creator') {
-      const { data: creator } = await supabase.from('creators').select('*').eq('profile_id', user.id).single();
+      const { data: creator } = await supabase.from('creators').select('id, instagram_handle, tiktok_handle, main_platform, follower_range, secondary_follower_range').eq('profile_id', user.id).single();
       if (creator) {
         setInstagram(creator.instagram_handle ?? '');
         setTiktok(creator.tiktok_handle ?? '');
@@ -64,10 +66,11 @@ export default function ProfileScreen() {
         setOriginalFollowerRange(creator.follower_range ?? '');
         setSecondaryFollowerRange(creator.secondary_follower_range ?? '');
         setOriginalSecondaryFollowerRange(creator.secondary_follower_range ?? '');
-        setZipCode(creator.zip_code ?? '');
+        const { data: mine } = await supabase.rpc('creator_private_info').eq('id', creator.id).maybeSingle();
+        setZipCode((mine as any)?.zip_code ?? '');
       }
     } else if (prof?.role === 'business') {
-      const { data: biz } = await supabase.from('businesses').select('*').eq('profile_id', user.id).single();
+      const { data: biz } = await supabase.from('businesses').select(BUSINESS_COLS).eq('profile_id', user.id).single();
       if (biz) {
         setBusinessName(biz.business_name ?? '');
         setWebsite(biz.website ?? '');
@@ -103,7 +106,7 @@ export default function ProfileScreen() {
         }
         const { error } = await supabase.from('businesses').update({
           business_name: businessName,
-          website,
+          website: webLink(website) ?? website.trim(),
           description,
           address: formatAddress(address),
           instagram_handle: bizInstagram,
@@ -291,7 +294,7 @@ const styles = StyleSheet.create({
     backgroundColor: C.accentTint, alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
   },
   avatarOverlay: {
-    ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.4)',
+    ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.4)',
     borderRadius: 45, alignItems: 'center', justifyContent: 'center',
   },
   avatarEditBadge: {
