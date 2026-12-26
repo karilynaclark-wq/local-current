@@ -9,6 +9,7 @@ import { supabase } from '../../lib/supabase';
 import { countFilled } from '../../types';
 import { C, F, R, S } from '../../theme';
 import BusinessHeader from '../../components/BusinessHeader';
+import { OverallRating, ReviewsTabLabel } from '../../components/Reviews';
 import { Icon, Mark, SocialIcon } from '../../components/Icon';
 import { StatusChip } from '../../components/UI';
 import { BUSINESS_COLS } from '../../lib/columns';
@@ -40,6 +41,9 @@ function neighborhoodFromAddress(address?: string): string | null {
   return match ? (ZIP_TO_NEIGHBORHOOD[match[1]] ?? null) : null;
 }
 
+// A past event is over even if nobody closed it.
+const isLive = (c: any) => c.is_active && !(c.event_at && new Date(c.event_at) < new Date());
+
 export default function BusinessProfileScreen() {
   const navigation = useNavigation<any>();
   const [business, setBusiness] = useState<any>(null);
@@ -47,6 +51,7 @@ export default function BusinessProfileScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState<'circuits' | 'reviews'>('circuits');
   const [reviews, setReviews] = useState<any[]>([]);
+  const ratings: number[] = reviews.map(r => r.rating).filter(Boolean);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
   const [loadError, setLoadError] = useState(false);
@@ -67,11 +72,11 @@ export default function BusinessProfileScreen() {
 
       const { data: bizCircuits } = await supabase
         .from('circuits')
-        .select('id, title, is_active, created_at, redemptions(id, status)')
+        .select('id, title, is_active, event_at, created_at, redemptions(id, status)')
         .eq('business_id', biz.id)
         .order('created_at', { ascending: false });
       const sorted = (bizCircuits ?? []).sort((a: any, b: any) => {
-        const rank = (c: any) => c.is_active ? 0 : countFilled(c.redemptions) > 0 ? 2 : 1;
+        const rank = (c: any) => isLive(c) ? 0 : countFilled(c.redemptions) > 0 ? 2 : 1;
         return rank(a) - rank(b);
       });
       setCircuits(sorted);
@@ -175,11 +180,10 @@ export default function BusinessProfileScreen() {
         <View style={styles.tabBar}>
           <TouchableOpacity style={[styles.tab, activeTab === 'circuits' && styles.tabActive]} onPress={() => setActiveTab('circuits')}>
             <Mark size={14} color={activeTab === 'circuits' ? '#fff' : C.muted2} />
-            <Text style={[styles.tabText, activeTab === 'circuits' && styles.tabTextActive]}>Currents</Text>
+            <Text style={[styles.tabText, activeTab === 'circuits' && styles.tabTextActive]}>Currents{circuits.length ? ` (${circuits.length})` : ''}</Text>
           </TouchableOpacity>
           <TouchableOpacity style={[styles.tab, activeTab === 'reviews' && styles.tabActive]} onPress={() => setActiveTab('reviews')}>
-            <Icon name="star" size={14} color={activeTab === 'reviews' ? '#fff' : C.muted2} />
-            <Text style={[styles.tabText, activeTab === 'reviews' && styles.tabTextActive]}>Reviews</Text>
+            <ReviewsTabLabel ratings={ratings} active={activeTab === 'reviews'} />
           </TouchableOpacity>
         </View>
 
@@ -195,8 +199,9 @@ export default function BusinessProfileScreen() {
               <View style={styles.grid}>
                 {circuits.map((item) => {
                   const hasRedemptions = countFilled(item.redemptions) > 0;
-                  const isCompleted = !item.is_active && hasRedemptions;
-                  const status = item.is_active ? 'active' : isCompleted ? 'completed' : 'inactive';
+                  const active = isLive(item);
+                  const isCompleted = !active && hasRedemptions;
+                  const status = active ? 'active' : isCompleted ? 'completed' : 'inactive';
                   const cardBg = status === 'active' ? C.okSoft : status === 'completed' ? C.claimedBg : C.accentTint;
                   return (
                     <TouchableOpacity key={item.id} style={styles.gridCard} onPress={() => navigation.navigate('BusinessCircuitDetail', { circuit: item })} activeOpacity={0.8}>
@@ -210,6 +215,7 @@ export default function BusinessProfileScreen() {
           </View>
         ) : (
           <View style={styles.reviewsContainer}>
+            <OverallRating ratings={ratings} />
             {reviews.length === 0 ? (
               <View style={styles.emptyBox}>
                 <Icon name="star" size={32} color={C.muted2} />
@@ -232,7 +238,7 @@ export default function BusinessProfileScreen() {
                       <TouchableOpacity onPress={() => navigation.navigate('CreatorPublicProfile', { creatorId: r.creator_id })} activeOpacity={0.7}>
                         <Text style={styles.reviewCreator}>{r.creator_name ?? 'Creator'}</Text>
                       </TouchableOpacity>
-                    ) : <Text style={styles.reviewCreator}>{r.creator_name}</Text>}
+                    ) : <Text style={[styles.reviewCreator, { color: C.muted, textDecorationLine: 'none' }]}>{r.creator_name}</Text>}
                     <Text style={styles.reviewMeta}>
                       {r.circuit_title ? `${r.circuit_title} · ` : ''}{new Date(r.created_at).toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'short', year: 'numeric' })}
                     </Text>

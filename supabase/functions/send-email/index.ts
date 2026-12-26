@@ -171,14 +171,16 @@ async function cancelled(db: SupabaseClient, e: any) {
 }
 
 async function claim(db: SupabaseClient, id: string) {
-  const { data: red } = await db.from('redemptions').select('id, creator_id, circuit_id, code').eq('id', id).single();
+  const { data: red } = await db.from('redemptions').select('id, creator_id, circuit_id, code, claimed_at').eq('id', id).single();
   if (!red) return;
+  // Per claim, not per row: giving up tickets and claiming again reuses the row with a new code.
+  const claimKey = `${id}:${red.claimed_at}`;
   const [ci, c] = await Promise.all([circuitInfo(db, red.circuit_id), creatorInfo(db, red.creator_id)]);
   if (!ci || !c) return;
   const biz = ci.business;
   const bizName = biz.business_name ?? 'the business';
 
-  if (await once(db, `04:${id}`)) {
+  if (await once(db, `04:${claimKey}`)) {
     const r = await recipient(db, c.profile_id);
     const code = red.code;
     const handles = [at(biz.instagram_handle), at(biz.tiktok_handle)].filter(Boolean);
@@ -203,7 +205,7 @@ async function claim(db: SupabaseClient, id: string) {
     }
   }
 
-  if (await once(db, `09:${id}`)) {
+  if (await once(db, `09:${claimKey}`)) {
     const r = await recipient(db, biz.profile_id, true);
     if (r) {
       const { count } = await db.from('redemptions').select('id', { count: 'exact', head: true })

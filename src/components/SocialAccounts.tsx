@@ -47,7 +47,7 @@ export function ConnectedAccountRow({ conn, busy, onDisconnect, onReconnect }: {
         </Text>
         {conn.needs_reconnect && onReconnect && (
           <TouchableOpacity onPress={onReconnect} activeOpacity={0.7}>
-            <Text style={styles.reconnectText}>⚠ Connection expired — tap to reconnect</Text>
+            <Text style={styles.reconnectText}>⚠ Connection expired. Tap to reconnect</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -139,7 +139,7 @@ export function ManualEntrySheet({ platform, visible, onClose, onSave }: {
           </View>
           <Text style={styles.sheetHint}>
             {platform === 'instagram'
-              ? 'Instagram only lets Business and Creator accounts connect. For a personal account, enter your details — they’ll show as self-reported.'
+              ? 'Instagram only lets Business and Creator accounts connect. For a personal account, enter your details. They’ll show as self-reported.'
               : 'Your details will show as self-reported.'}
           </Text>
 

@@ -28,7 +28,7 @@ export default function CreatorPendingScreen() {
         <Text style={styles.body}>
           {isRejected
             ? "We reviewed your application and weren't able to approve it at this time. This is usually because your account is too new, your follower count is below our current threshold, or your content doesn't yet match what our business partners are looking for. If you think this is a mistake, email us at hello@join-circuit.com."
-            : "Our team reviews every creator to keep the Local Current network high quality. In the meantime, feel free to browse — you'll be able to claim currents as soon as you're approved. Usually within 24–48 hours."}
+            : "Our team reviews every creator to keep the Local Current network high quality. In the meantime, feel free to browse. You'll be able to claim currents as soon as you're approved. Usually within 24–48 hours."}
         </Text>
         {!isRejected && (
           <View style={styles.steps}>

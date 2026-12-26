@@ -165,7 +165,7 @@ export default function CreatorHomeScreen() {
       {creatorStatus === 'pending' && (
         <View style={styles.pendingBanner}>
           <Text style={styles.pendingBannerText}>
-            ⏳ Your account is being verified — you'll be notified within 24 hours. Once approved, you'll have access to eligible currents!
+            ⏳ Your account is being verified. You'll be notified within 24 hours. Once approved, you'll have access to eligible currents!
           </Text>
         </View>
       )}

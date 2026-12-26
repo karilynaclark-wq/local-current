@@ -126,7 +126,15 @@ const rStyles = StyleSheet.create({
 export default function CircuitDetailScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const circuit: Circuit = route.params.circuit;
+  // The list's copy can be stale (someone else took the last spot), so the open/closed
+  // state is re-read when the page opens and after giving up tickets.
+  const [live, setLive] = useState<Partial<Circuit>>({});
+  const circuit: Circuit = { ...route.params.circuit, ...live };
+  async function refreshSpots() {
+    const { data, error } = await supabase.from('circuits').select('is_active, max_redemptions').eq('id', route.params.circuit.id).maybeSingle();
+    if (!error) setLive(data ?? { is_active: false });
+  }
+  useEffect(() => { refreshSpots(); }, []);
   const [loading, setLoading] = useState(false);
   const [showClaimModal, setShowClaimModal] = useState(false);
   const [myEventAt, setMyEventAt] = useState<string | null>(null); // the date this creator picked
@@ -380,6 +388,7 @@ export default function CircuitDetailScreen() {
       setAccessDetails(code ?? null);
     } catch (e: any) {
       trackEvent('claim_failed', { circuit_id: circuit.id, error: e.message });
+      refreshSpots();
       Alert.alert('Error', e.message);
     } finally {
       setLoading(false);
@@ -398,6 +407,7 @@ export default function CircuitDetailScreen() {
       } else if (circuit.code_mode === 'list') {
         notifyBusiness('Tickets released', `${creatorName || 'A creator'} can't make ${circuit.title} anymore. Add a new code to open the spot again.`);
       }
+      await refreshSpots();
       setRedemptionStatus('cancelled');
       setShowUnclaimModal(false);
     } catch (e: any) {
@@ -564,7 +574,7 @@ export default function CircuitDetailScreen() {
           <Icon name="back" size={20} color={C.accent} />
         </TouchableOpacity>
 
-        {isExpired && (
+        {isExpired && (!hasClaimed || isClosedRequest) && (
           <View style={styles.expiredBanner}>
             <Icon name="close" size={15} color="#92400E" />
             <Text style={styles.expiredBannerText}>This current has expired and is no longer accepting claims.</Text>
@@ -574,7 +584,7 @@ export default function CircuitDetailScreen() {
           <View style={styles.expiresSoonBanner}>
             <Icon name="bell" size={15} color="#92400E" />
             <Text style={styles.expiredBannerText}>
-              {daysUntilExpiry === 1 ? 'Expires tomorrow — claim soon!' : `Expires in ${daysUntilExpiry} days`}
+              {daysUntilExpiry === 1 ? 'Expires tomorrow. Claim soon!' : `Expires in ${daysUntilExpiry} days`}
             </Text>
           </View>
         )}
@@ -667,7 +677,7 @@ export default function CircuitDetailScreen() {
                   effectiveMin != null && !usesViewsCriteria(circuit) ? (effectiveMin === 0 ? 'Any following' : `${minFollowersLabel(effectiveMin)} followers`) : null,
                   circuit.min_median_views ? `${minViewsLabel(circuit.min_median_views)} median views` : usesViewsCriteria(circuit) ? 'Any number of views' : null,
                   postOnLabel ? `Post on ${postOnLabel}` : null,
-                  circuit.max_redemptions != null ? `Only ${circuit.max_redemptions} creators get in` : null,
+                  circuit.max_redemptions ? `Only ${circuit.max_redemptions} ${circuit.max_redemptions === 1 ? 'creator gets' : 'creators get'} in` : null,
                   isManual && isRecurring ? 'Multiple dates' : null,
                   isManual && circuit.request_deadline ? `Say you're interested by ${new Date(circuit.request_deadline).toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric' })}` : null,
                 ].filter(Boolean).map((x, i) => (i === 0 && eligStatus === null ? x : `  ·  ${x}`)).join('')}
@@ -701,7 +711,7 @@ export default function CircuitDetailScreen() {
             <Text style={styles.stateTitle}>
               {redemptionStatus === 'declined' ? 'Not this time'
                 : redemptionStatus === 'expired' ? (isManual ? 'Tickets released' : 'Request expired')
-                : 'Request withdrawn'}
+                : isManual ? 'Request withdrawn' : 'You gave up your tickets'}
             </Text>
             <Text style={styles.stepText}>
               {redemptionStatus === 'declined'
@@ -710,7 +720,10 @@ export default function CircuitDetailScreen() {
                 ? "We didn't hear back within 72 hours, so your tickets went to another creator."
                 : redemptionStatus === 'expired'
                 ? "The business didn't respond within 48 hours. You can request again or browse other currents."
-                : 'You withdrew your request. You can request again if spots are still open.'}
+                : isManual
+                ? 'You withdrew your request. You can request again if spots are still open.'
+                : isFull ? 'Thanks for letting us know. There are no more spots right now.'
+                : 'Thanks for letting us know. If your plans change, you can claim again while spots last.'}
             </Text>
             {['declined', 'expired'].includes(redemptionStatus ?? '') && otherEvents.length > 0 && (
               <View style={{ marginTop: 12, gap: 8 }}>
@@ -783,7 +796,7 @@ export default function CircuitDetailScreen() {
         {isApproved && !(isManual && deliveryMethod) && (
           <View style={styles.stateBox}>
             <Text style={styles.stateTitle}>Your tickets 🎟️ {circuit.title}</Text>
-            {eventDateStr ? <Text style={styles.stepNote}>{eventDateStr}</Text> : null}
+            {eventDateStr ? <Text style={[styles.stepNote, { marginTop: 0, marginBottom: 12 }]}>{eventDateStr}</Text> : null}
 
             <View style={styles.stepRow}>
               <View style={styles.stepBullet}><Text style={styles.stepBulletText}>1</Text></View>
@@ -923,7 +936,7 @@ export default function CircuitDetailScreen() {
           <View style={[styles.stateBox, styles.stateBoxComplete]}>
             <Text style={[styles.stateTitle, { color: C.ok }]}>Completed ✓</Text>
             <Text style={styles.stepText}>
-              You've visited, redeemed, and posted. This current is fully complete — thanks for being a great creator!
+              You've visited, redeemed, and posted. This current is fully complete. Thanks for being a great creator!
             </Text>
             <TouchableOpacity style={styles.rateRow} onPress={() => setShowRate(true)} activeOpacity={0.8}>
               {myReview?.rating ? (
@@ -980,7 +993,7 @@ export default function CircuitDetailScreen() {
         {problemReportedAt && (
           <View style={styles.reportedNote}>
             <Icon name="check" size={12} color={C.muted2} />
-            <Text style={styles.reportedNoteText}>Problem reported — our team is reviewing</Text>
+            <Text style={styles.reportedNoteText}>Problem reported. Our team is reviewing it.</Text>
           </View>
         )}
       </ScrollView>
@@ -1396,7 +1409,7 @@ const styles = StyleSheet.create({
   bizRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: 6 },
   bizRowLabel: { fontFamily: F.bodySemi, fontSize: 14.5, color: C.inkSoft },
   bizRowName: { flex: 1, fontFamily: F.body, fontSize: 14, color: C.muted2 },
-  reqLine: { paddingHorizontal: 2, paddingTop: 12 },
+  reqLine: { paddingHorizontal: 2, paddingTop: 12, paddingBottom: 14 },
   reqLineText: { fontFamily: F.body, fontSize: 12.5, color: C.muted, lineHeight: 18 },
   reqLineStatus: { fontFamily: F.mono, fontSize: 11, letterSpacing: 1.1 },
   bookedWrap: { marginBottom: 16 },

@@ -75,7 +75,7 @@ export default function BusinessOnboardingScreen() {
       } else if (result === 'account_type') {
         Alert.alert('Personal account', 'Instagram only lets Business or Creator accounts connect. Just type your handle below instead.');
       } else if (result === 'not_configured') {
-        Alert.alert('Coming soon', `${label} connection isn't available yet — type your handle below.`);
+        Alert.alert('Coming soon', `${label} connection isn't available yet. Type your handle below.`);
       } else if (result === 'error') {
         Alert.alert('Could not connect', `${label} connection failed. Please try again.`);
       }
@@ -106,7 +106,7 @@ export default function BusinessOnboardingScreen() {
     setLoading(true);
     try {
       const { data: { user } } = await supabase.auth.getUser();
-      if (!user) throw new Error('Not signed in — please go back and create your account.');
+      if (!user) throw new Error('Not signed in. Please go back and create your account.');
 
       await ensureProfile();
       const { error: bizError } = await supabase.from('businesses').insert({

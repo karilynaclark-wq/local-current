@@ -8,7 +8,7 @@ import { supabase } from '../../lib/supabase';
 import { C, F, R, S } from '../../theme';
 import PostStats, { hasPostStats } from '../../components/PostStats';
 import CreatorInsights, { type FollowerCount } from '../../components/CreatorInsights';
-import { ReviewsSection } from '../../components/Reviews';
+import { OverallRating, ReviewsTabLabel } from '../../components/Reviews';
 import { Icon, Mark, SocialIcon } from '../../components/Icon';
 import { CREATOR_COLS } from '../../lib/columns';
 
@@ -31,6 +31,7 @@ export default function CreatorPublicProfileScreen() {
   const [followerCounts, setFollowerCounts] = useState<FollowerCount[]>([]);
   const [completed, setCompleted] = useState<any[]>([]);
   const [reviews, setReviews] = useState<any[]>([]);
+  const ratings: number[] = reviews.map(r => r.business_rating);
   const [activeTab, setActiveTab] = useState<'circuits' | 'reviews'>('circuits');
   const [selectedCircuit, setSelectedCircuit] = useState<any>(null);
 
@@ -60,8 +61,6 @@ export default function CreatorPublicProfileScreen() {
     // Reviews come from the server, which leaves the name off anonymous ones.
     const { data: reviewRows } = await supabase.rpc('creator_reviews', { p_creator_id: cr.id });
     const allReviews = (reviewRows ?? []) as any[];
-    const ratingCount = allReviews.length;
-    const avgRating = ratingCount ? allReviews.reduce((s, r) => s + r.rating, 0) / ratingCount : 0;
 
     const { data: redemptions } = await supabase
       .from('redemptions')
@@ -101,8 +100,6 @@ export default function CreatorPublicProfileScreen() {
       tiktok_verified: !!cr.tiktok_verified,
       instagram_verified: !!cr.instagram_verified,
       city: cr.city ?? '',
-      avg_rating: avgRating,
-      rating_count: ratingCount,
     });
 
     setCompleted(done.map((r: any) => ({
@@ -124,7 +121,6 @@ export default function CreatorPublicProfileScreen() {
     setLoading(false);
   }
 
-  const stars = creator && creator.rating_count > 0 ? Math.round(creator.avg_rating) : 0;
 
   if (loading) {
     return (
@@ -163,15 +159,6 @@ export default function CreatorPublicProfileScreen() {
             </View>
             <View style={styles.profileInfo}>
               <Text style={styles.name}>{creator?.full_name ?? '—'}</Text>
-              {creator && creator.rating_count > 0 && (
-                <View style={styles.ratingRow}>
-                  {Array.from({ length: 5 }).map((_, i) => (
-                    <Icon key={i} name={i < stars ? 'star-fill' : 'star'} size={14} color="#C39A3A" />
-                  ))}
-                  <Text style={styles.ratingNum}> {creator.avg_rating.toFixed(1)}</Text>
-                  <Text style={styles.ratingCount}> ({creator.rating_count})</Text>
-                </View>
-              )}
             </View>
           </View>
 
@@ -180,17 +167,15 @@ export default function CreatorPublicProfileScreen() {
             counts={followerCounts}
             summary={(creator as any)?.ai_summary}
           />
-          <ReviewsSection kind="creator" id={creatorId} />
         </View>
 
         <View style={styles.tabBar}>
           <TouchableOpacity style={[styles.tab, activeTab === 'circuits' && styles.tabActive]} onPress={() => setActiveTab('circuits')}>
             <Mark size={14} color={activeTab === 'circuits' ? '#fff' : C.muted2} />
-            <Text style={[styles.tabText, activeTab === 'circuits' && styles.tabTextActive]}>Currents</Text>
+            <Text style={[styles.tabText, activeTab === 'circuits' && styles.tabTextActive]}>Currents{completed.length ? ` (${completed.length})` : ''}</Text>
           </TouchableOpacity>
           <TouchableOpacity style={[styles.tab, activeTab === 'reviews' && styles.tabActive]} onPress={() => setActiveTab('reviews')}>
-            <Icon name="star" size={14} color={activeTab === 'reviews' ? '#fff' : C.muted2} />
-            <Text style={[styles.tabText, activeTab === 'reviews' && styles.tabTextActive]}>Reviews</Text>
+            <ReviewsTabLabel ratings={ratings} active={activeTab === 'reviews'} />
           </TouchableOpacity>
         </View>
 
@@ -230,16 +215,12 @@ export default function CreatorPublicProfileScreen() {
           </View>
         ) : (
           <View style={styles.gridContainer}>
+            <OverallRating ratings={ratings} />
             {completed.length > 0 && (() => {
               const withPosts = completed.filter(c => c.posts && c.posts.length > 0).length;
               const pct = Math.round((withPosts / completed.length) * 100);
               return (
                 <View style={styles.followThroughRow}>
-                  <View style={styles.followThroughStat}>
-                    <Text style={styles.followThroughNum}>{completed.length}</Text>
-                    <Text style={styles.followThroughLabel}>currents</Text>
-                  </View>
-                  <View style={styles.followThroughDivider} />
                   <View style={styles.followThroughStat}>
                     <Text style={[styles.followThroughNum, pct === 100 ? styles.followThroughGreen : pct < 80 ? styles.followThroughRed : null]}>{pct}%</Text>
                     <Text style={styles.followThroughLabel}>posted on time</Text>
@@ -334,9 +315,6 @@ const styles = StyleSheet.create({
   name: { fontFamily: F.displayXBold, fontWeight: '800', fontSize: 28, letterSpacing: -0.5, color: C.ink, textAlign: 'center' },
   locationRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 6 },
   locationText: { fontFamily: F.bodyMedium, fontSize: 13, color: C.muted },
-  ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  ratingNum: { fontFamily: F.bodyBold, fontSize: 13, color: C.ink },
-  ratingCount: { fontFamily: F.body, fontSize: 12, color: C.muted2 },
   socialRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   socialPill: {
     flexDirection: 'row', alignItems: 'center', gap: 7,
@@ -398,7 +376,6 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: C.line, marginBottom: 16, overflow: 'hidden',
   },
   followThroughStat: { flex: 1, alignItems: 'center', paddingVertical: 16 },
-  followThroughDivider: { width: 1, backgroundColor: C.line },
   followThroughNum: { fontFamily: F.displayXBold, fontWeight: '800', fontSize: 24, color: C.ink, letterSpacing: -0.4 },
   followThroughGreen: { color: C.ok },
   followThroughRed: { color: '#DC2626' },

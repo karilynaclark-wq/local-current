@@ -49,10 +49,12 @@ export default function MyRedemptionsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  useFocusEffect(useCallback(() => { fetchRedemptions(); }, []));
+  useFocusEffect(useCallback(() => { fetchRedemptions(true); }, []));
 
-  async function fetchRedemptions() {
-    setRefreshing(true);
+  // quiet = reload on tab switch; the spinner is only for pull-to-refresh (it can get
+  // stuck open when it starts while the screen is still appearing).
+  async function fetchRedemptions(quiet = false) {
+    if (!quiet) setRefreshing(true);
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) { setRefreshing(false); setLoading(false); return; }
     const { data: creator } = await supabase.from('creators').select('id').eq('profile_id', user.id).single();
@@ -90,7 +92,7 @@ export default function MyRedemptionsScreen() {
         data={redemptions}
         keyExtractor={r => r.id}
         contentContainerStyle={styles.list}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={fetchRedemptions} tintColor={C.accent} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => fetchRedemptions()} tintColor={C.accent} />}
         ListEmptyComponent={
           <Text style={styles.empty}>No requests yet. Browse available currents to get started!</Text>
         }

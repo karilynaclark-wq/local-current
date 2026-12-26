@@ -62,7 +62,7 @@ We refresh this about once a day while your account is connected, and we keep pa
 
 We can't read your private messages, post for you, or change anything on your accounts.
 
-**To disconnect:** use your profile in the app, or remove Local Current in your TikTok or Instagram settings. Disconnecting in the app ends our access and deletes the saved connection, including the recent posts we imported. Your username, past counts, topic summary, and results from videos you submitted stay on Local Current until you delete your account or ask us to remove them.
+**To disconnect:** in the app, go to Profile, Settings, Connected accounts and tap the X, or remove Local Current in your TikTok or Instagram settings. Disconnecting in the app ends our access and deletes the saved connection, including the recent posts we imported. Your username, past counts, topic summary, and results from videos you submitted stay on Local Current until you delete your account or ask us to remove them.
 
 ### 3. How we use it
 
@@ -144,7 +144,7 @@ This permanently deletes your profile, photo, messages, reviews, connected TikTo
 
 **Can't get into the app?** Email hello@localcurrentapp.com from the address on your account with the subject "Delete my account." We'll delete it within 30 days and let you know when it's done.
 
-**Only want to remove TikTok or Instagram?** Go to your profile in the app and disconnect the account. This ends our access and deletes the saved connection. To remove everything we received from it, including past counts, email us.
+**Only want to remove TikTok or Instagram?** In the app, go to Profile, Settings, Connected accounts and tap the X next to the account. This ends our access and deletes the saved connection. To remove everything we received from it, including past counts, email us.
 
 You can also remove our access from TikTok or Instagram directly, in the settings for connected apps.
 

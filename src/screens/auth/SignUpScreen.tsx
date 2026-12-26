@@ -62,7 +62,7 @@ export default function SignUpScreen() {
       navigation.navigate(role === 'creator' ? 'CreatorOnboarding' : 'BusinessOnboarding');
     } catch (e: any) {
       if (e.message?.includes('profiles_pkey') || e.message?.includes('duplicate key')) {
-        Alert.alert('Account already exists', 'This profile already exists — log in to access your account.');
+        Alert.alert('Account already exists', 'This profile already exists. Log in to access your account.');
       } else {
         // Server trouble (timeouts, 5xx) comes back as raw technical text.
         const serverError = (e.status ?? 0) >= 500 || e.name === 'AuthRetryableFetchError';
